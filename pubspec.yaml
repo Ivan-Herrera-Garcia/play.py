@@ -1,0 +1,39 @@
+name: musica_app
+description: "Una aplicación de música open source para Android e iOS."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.14.3
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  cupertino_icons: ^1.0.8
+  just_audio: ^0.10.6
+  just_audio_background: ^0.0.1-beta.17
+  file_picker: ^8.1.2
+  permission_handler: ^13.1.1
+  shared_preferences: ^2.5.6
+  path: ^1.9.1
+  path_provider: ^2.1.5
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.3
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/cover_default.png
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/cover_default.png"
+  adaptive_icon_background: "#1A1226"
+  adaptive_icon_foreground: "assets/cover_default.png"
