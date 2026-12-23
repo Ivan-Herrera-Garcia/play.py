@@ -98,7 +98,7 @@ flutter clean && flutter run
 
 ## Herramienta en Python (`music.py`)
 
-Script complementario para armar tu biblioteca: lee una playlist (o un video) de YouTube y descarga el audio como MP3 usando [yt-dlp](https://github.com/Ivan-Herrera-Garcia/musica_app/python_scripts) y `ffmpeg`. Los archivos salen con nombres limpios, listos para abrirlos en Play.py.
+Script complementario para armar tu biblioteca: lee una playlist (o un video) de YouTube y descarga el audio como MP3 usando [yt-dlp](https://github.com/Ivan-Herrera-Garcia/play.py/python_scripts) y `ffmpeg`. Los archivos salen con nombres limpios, listos para abrirlos en Play.py.
 
 ### Requisitos
 
