@@ -1,7 +1,16 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show min;
+import 'dart:typed_data' show Uint8List;
+import 'dart:ui' as ui;
 
+import 'package:audio_metadata_reader/audio_metadata_reader.dart'
+    show readMetadata;
+import 'package:audio_session/audio_session.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
@@ -13,6 +22,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Sesión de audio: define el comportamiento ante llamadas, notificaciones,
+  // otras apps de audio y audífonos (ducking, pausa, reanudación).
+  final session = await AudioSession.instance;
+  await session.configure(const AudioSessionConfiguration.music());
+
   await JustAudioBackground.init(
     androidNotificationChannelId: 'com.ivan.musica.channel.audio',
     androidNotificationChannelName: 'Reproducción de música',
@@ -20,6 +35,297 @@ Future<void> main() async {
   );
   runApp(const MusicaApp());
 }
+
+// ======================= Utilidades de estilo =======================
+
+bool _ios(BuildContext c) => Theme.of(c).platform == TargetPlatform.iOS;
+
+Color _a(Color c, double opacidad) =>
+    c.withAlpha((opacidad.clamp(0.0, 1.0) * 255).round());
+
+IconData _icono(BuildContext c, IconData material, IconData cupertino) =>
+    _ios(c) ? cupertino : material;
+
+ThemeData _tema(Brightness brillo) {
+  final scheme = ColorScheme.fromSeed(
+    seedColor: const Color(0xFF7C4DFF),
+    brightness: brillo,
+  );
+  return ThemeData(
+    colorScheme: scheme,
+    useMaterial3: true,
+    appBarTheme: const AppBarTheme(
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      scrolledUnderElevation: 0,
+      centerTitle: false,
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    ),
+  );
+}
+
+/// Superficie de cristal esmerilado (blur + translúcido + borde de luz).
+class GlassBox extends StatelessWidget {
+  const GlassBox({
+    super.key,
+    required this.child,
+    this.radius = 24,
+    this.padding,
+    this.blur = 24,
+    this.tinte,
+  });
+
+  final Widget child;
+  final double radius;
+  final EdgeInsetsGeometry? padding;
+  final double blur;
+  final Color? tinte;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final borde = BorderRadius.circular(radius);
+
+    Widget contenido = Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        borderRadius: borde,
+        color: tinte,
+        gradient: tinte == null
+            ? LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  _a(Colors.white, dark ? 0.16 : 0.70),
+                  _a(Colors.white, dark ? 0.05 : 0.35),
+                ],
+              )
+            : null,
+        border: Border.all(
+          color: _a(Colors.white, dark ? 0.20 : 0.80),
+          width: 0.8,
+        ),
+      ),
+      child: child,
+    );
+
+    if (blur > 0) {
+      contenido = BackdropFilter(
+        filter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+        child: contenido,
+      );
+    }
+    return ClipRRect(borderRadius: borde, child: contenido);
+  }
+}
+
+/// Fondo con degradado y manchas de color (le da algo que "desenfocar" al glass).
+class _Fondo extends StatelessWidget {
+  const _Fondo();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final ios = _ios(context);
+    final intensidad = ios ? 0.50 : 0.22;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: dark
+                  ? const [Color(0xFF1B1030), Color(0xFF0B0B14)]
+                  : const [Color(0xFFEDE7FF), Color(0xFFFDF7FF)],
+            ),
+          ),
+        ),
+        Positioned(
+          top: -90,
+          left: -70,
+          child: _Mancha(color: scheme.primary, tam: 320, intensidad: intensidad),
+        ),
+        Positioned(
+          top: 280,
+          right: -110,
+          child: _Mancha(color: scheme.tertiary, tam: 300, intensidad: intensidad),
+        ),
+        Positioned(
+          bottom: -70,
+          left: -50,
+          child: _Mancha(color: scheme.secondary, tam: 280, intensidad: intensidad),
+        ),
+      ],
+    );
+  }
+}
+
+class _Mancha extends StatelessWidget {
+  const _Mancha({
+    required this.color,
+    required this.tam,
+    required this.intensidad,
+  });
+
+  final Color color;
+  final double tam;
+  final double intensidad;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: tam,
+      height: tam,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: RadialGradient(
+          colors: [_a(color, intensidad), _a(color, 0)],
+        ),
+      ),
+    );
+  }
+}
+
+// ======================= Modelo de pista y metadatos =======================
+
+/// Pista con sus etiquetas (ID3 / MP4 / Vorbis) ya leídas.
+class _Pista {
+  const _Pista({
+    required this.ruta,
+    required this.titulo,
+    this.artista,
+    this.album,
+    this.duracion,
+    this.portada,
+    this.tam = 0,
+    this.mod = 0,
+  });
+
+  final String ruta;
+  final String titulo;
+  final String? artista;
+  final String? album;
+  final Duration? duracion;
+
+  /// Ruta de la carátula extraída (archivo en caché) o null si no tiene.
+  final String? portada;
+
+  /// Tamaño y fecha de modificación: sirven para invalidar la caché.
+  final int tam;
+  final int mod;
+
+  Map<String, Object?> toMap() => {
+    'ruta': ruta,
+    'titulo': titulo,
+    'artista': artista,
+    'album': album,
+    'dur': duracion?.inMilliseconds,
+    'portada': portada,
+    'tam': tam,
+    'mod': mod,
+  };
+
+  factory _Pista.fromMap(Map<String, Object?> m) {
+    String? limpio(Object? v) {
+      final s = (v as String?)?.trim();
+      return (s == null || s.isEmpty) ? null : s;
+    }
+
+    final ruta = m['ruta'] as String;
+    final dur = m['dur'] as int?;
+    return _Pista(
+      ruta: ruta,
+      titulo: limpio(m['titulo']) ?? p.basenameWithoutExtension(ruta),
+      artista: limpio(m['artista']),
+      album: limpio(m['album']) ?? p.basename(p.dirname(ruta)),
+      duracion: (dur != null && dur > 0) ? Duration(milliseconds: dur) : null,
+      portada: limpio(m['portada']),
+      tam: (m['tam'] as int?) ?? 0,
+      mod: (m['mod'] as int?) ?? 0,
+    );
+  }
+}
+
+/// Guarda la carátula en disco (deduplicada por contenido) y devuelve su ruta.
+String? _guardarPortada(Uint8List bytes, String mime, String dirPortadas) {
+  if (bytes.isEmpty) return null;
+  try {
+    var h = 0x811C9DC5; // FNV-1a de 32 bits
+    for (final b in bytes) {
+      h ^= b;
+      h = (h * 0x01000193) & 0xFFFFFFFF;
+    }
+    final ext = mime.toLowerCase().contains('png') ? 'png' : 'jpg';
+    final archivo = File(
+      p.join(dirPortadas, 'c_${h.toRadixString(16)}_${bytes.length}.$ext'),
+    );
+    if (!archivo.existsSync()) {
+      archivo.writeAsBytesSync(bytes, flush: true);
+    }
+    return archivo.path;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Se ejecuta en un Isolate (vía compute) para no congelar la interfaz.
+List<Map<String, Object?>> _leerLoteMetadatos(Map<String, Object?> args) {
+  final rutas = (args['rutas'] as List).cast<String>();
+  final dirPortadas = args['portadas'] as String;
+  final salida = <Map<String, Object?>>[];
+
+  for (final ruta in rutas) {
+    final archivo = File(ruta);
+    String? titulo;
+    String? artista;
+    String? album;
+    String? portada;
+    int? durMs;
+    var tam = 0;
+    var mod = 0;
+
+    try {
+      final st = archivo.statSync();
+      tam = st.size;
+      mod = st.modified.millisecondsSinceEpoch;
+    } catch (_) {}
+
+    try {
+      final md = readMetadata(archivo, getImage: true);
+      titulo = md.title;
+      artista = md.artist;
+      album = md.album;
+      durMs = md.duration?.inMilliseconds;
+      if (md.pictures.isNotEmpty) {
+        final pic = md.pictures.first;
+        portada = _guardarPortada(pic.bytes, pic.mimetype, dirPortadas);
+      }
+    } catch (_) {
+      // Formato sin etiquetas o no soportado: se usan los nombres de archivo.
+    }
+
+    salida.add({
+      'ruta': ruta,
+      'titulo': titulo,
+      'artista': artista,
+      'album': album,
+      'dur': durMs,
+      'portada': portada,
+      'tam': tam,
+      'mod': mod,
+    });
+  }
+  return salida;
+}
+
+// ======================= App =======================
 
 class MusicaApp extends StatelessWidget {
   const MusicaApp({super.key});
@@ -30,26 +336,47 @@ class MusicaApp extends StatelessWidget {
       title: 'Play.py',
       debugShowCheckedModeBanner: false,
       themeMode: ThemeMode.system,
-      theme: ThemeData(
-        colorSchemeSeed: Colors.deepPurple,
-        brightness: Brightness.light,
-        useMaterial3: true,
-      ),
-      darkTheme: ThemeData(
-        colorSchemeSeed: Colors.deepPurple,
-        brightness: Brightness.dark,
-        useMaterial3: true,
-      ),
+      theme: _tema(Brightness.light),
+      darkTheme: _tema(Brightness.dark),
       home: const PlayerPage(),
     );
   }
 }
 
 const _extensiones = {'.mp3', '.m4a', '.aac', '.flac', '.wav', '.ogg', '.opus'};
+
+// Persistencia
 const _kRutasKey = 'cola_rutas_audio';
 const _kTituloKey = 'titulo_biblioteca_audio';
+const _kIndiceKey = 'rep_indice';
+const _kPosKey = 'rep_posicion_ms';
+const _kShuffleKey = 'rep_aleatorio';
+const _kLoopKey = 'rep_repetir';
+const _kCacheMetaArchivo = 'metadatos_cache_v1.json';
+
 const _kPortadaAsset = 'assets/cover_default.png';
 const _kPortadaCacheNombre = 'cover_default_v1.png';
+
+// Espacio que ocupa el panel flotante al final de la lista.
+const _kAlturaPanel = 280.0;
+
+enum _ModoAgregar { reemplazar, alFinal, siguiente }
+
+class _OpcionHoja {
+  const _OpcionHoja(
+    this.material,
+    this.cupertino,
+    this.texto,
+    this.alElegir, {
+    this.destructiva = false,
+  });
+
+  final IconData material;
+  final IconData cupertino;
+  final String texto;
+  final VoidCallback alElegir;
+  final bool destructiva;
+}
 
 class PlayerPage extends StatefulWidget {
   const PlayerPage({super.key});
@@ -58,28 +385,215 @@ class PlayerPage extends StatefulWidget {
   State<PlayerPage> createState() => _PlayerPageState();
 }
 
-class _PlayerPageState extends State<PlayerPage> {
+class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   final AudioPlayer _player = AudioPlayer();
-  final List<String> _rutasCola = [];
+
+  /// Siempre refleja el orden real de la secuencia del reproductor.
+  final List<_Pista> _pistas = [];
+  final Map<String, _Pista> _cacheMeta = {};
   final Map<String, Duration> _duraciones = {};
-  StreamSubscription<Duration?>? _duracionSub;
+  final List<StreamSubscription<dynamic>> _subs = [];
+  Timer? _timerEstado;
+
   String _tituloApp = 'Play.py';
   bool _cargando = false;
+  bool _restaurando = true;
+  bool _cacheCargada = false;
+  String? _cargaTexto;
+  double? _progreso;
   Uri? _portadaUri;
 
   @override
   void initState() {
     super.initState();
-    _duracionSub = _player.durationStream.listen(_registrarDuracionActual);
+    WidgetsBinding.instance.addObserver(this);
+
+    _subs.add(_player.durationStream.listen(_registrarDuracionActual));
+
+    // Guardar estado de reproducción cuando cambia lo importante.
+    _subs.add(_player.currentIndexStream.listen((_) => _guardarEstadoReproduccion()));
+    _subs.add(_player.shuffleModeEnabledStream.listen((_) => _guardarEstadoReproduccion()));
+    _subs.add(_player.loopModeStream.listen((_) => _guardarEstadoReproduccion()));
+    _subs.add(_player.playingStream.listen((_) => _guardarEstadoReproduccion()));
+
+    // Y la posición cada 5 s mientras suena.
+    _timerEstado = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (_player.playing) _guardarEstadoReproduccion();
+    });
+
+    _configurarSesionAudio();
     _restaurarCola();
   }
 
   @override
   void dispose() {
-    _duracionSub?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    _guardarEstadoReproduccion();
+    _timerEstado?.cancel();
+    for (final s in _subs) {
+      s.cancel();
+    }
     _player.dispose();
     super.dispose();
   }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
+      _guardarEstadoReproduccion();
+    }
+  }
+
+  // ======================= Sesión de audio (interrupciones) =======================
+
+  Future<void> _configurarSesionAudio() async {
+    final session = await AudioSession.instance;
+
+    // just_audio ya gestiona por defecto:
+    //  - llamada / otra app que pide el foco: pausa y reanuda al terminar.
+    //  - notificación breve: baja el volumen (ducking) y lo restaura.
+    // Aquí reforzamos dos casos para que sea explícito y se guarde el estado.
+    _subs.add(
+      session.interruptionEventStream.listen((evento) {
+        if (evento.begin) _guardarEstadoReproduccion();
+      }),
+    );
+
+    // Audífonos desconectados / Bluetooth que se va: pausar.
+    _subs.add(
+      session.becomingNoisyEventStream.listen((_) {
+        _player.pause();
+      }),
+    );
+  }
+
+  // ======================= Persistencia de estado =======================
+
+  Future<void> _guardarEstadoReproduccion() async {
+    if (_restaurando || _pistas.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_kIndiceKey, _player.currentIndex ?? 0);
+      await prefs.setInt(_kPosKey, _player.position.inMilliseconds);
+      await prefs.setBool(_kShuffleKey, _player.shuffleModeEnabled);
+      await prefs.setInt(_kLoopKey, _player.loopMode.index);
+    } catch (e) {
+      debugPrint('No se pudo guardar el estado: $e');
+    }
+  }
+
+  Future<void> _guardarPersistencia() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_kRutasKey, _pistas.map((e) => e.ruta).toList());
+    await prefs.setString(_kTituloKey, _tituloApp);
+  }
+
+  // ======================= Metadatos (ID3) con caché =======================
+
+  Future<String> _dirPortadas() async {
+    final base = await getApplicationSupportDirectory();
+    final dir = Directory(p.join(base.path, 'portadas'));
+    if (!dir.existsSync()) dir.createSync(recursive: true);
+    return dir.path;
+  }
+
+  Future<void> _asegurarCacheMeta() async {
+    if (_cacheCargada) return;
+    _cacheCargada = true;
+    try {
+      final base = await getApplicationSupportDirectory();
+      final f = File(p.join(base.path, _kCacheMetaArchivo));
+      if (!f.existsSync()) return;
+      final decoded = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+      for (final e in decoded.entries) {
+        _cacheMeta[e.key] = _Pista.fromMap(
+          Map<String, Object?>.from(e.value as Map),
+        );
+      }
+    } catch (e) {
+      debugPrint('Caché de metadatos ilegible, se regenerará: $e');
+      _cacheMeta.clear();
+    }
+  }
+
+  Future<void> _guardarCacheMeta() async {
+    try {
+      final base = await getApplicationSupportDirectory();
+      final f = File(p.join(base.path, _kCacheMetaArchivo));
+      final mapa = {for (final e in _cacheMeta.entries) e.key: e.value.toMap()};
+      await f.writeAsString(jsonEncode(mapa));
+    } catch (e) {
+      debugPrint('No se pudo guardar la caché de metadatos: $e');
+    }
+  }
+
+  /// Devuelve las pistas (en el mismo orden) con sus etiquetas leídas.
+  /// Las ya conocidas salen de la caché; el resto se lee en un Isolate por lotes.
+  Future<List<_Pista>> _prepararPistas(List<String> rutas) async {
+    await _asegurarCacheMeta();
+    final dirPortadas = await _dirPortadas();
+
+    final porRuta = <String, _Pista>{};
+    final pendientes = <String>[];
+
+    for (final r in rutas) {
+      FileStat st;
+      try {
+        st = File(r).statSync();
+      } catch (_) {
+        continue;
+      }
+      if (st.type == FileSystemEntityType.notFound) continue;
+
+      final c = _cacheMeta[r];
+      if (c != null &&
+          c.tam == st.size &&
+          c.mod == st.modified.millisecondsSinceEpoch) {
+        porRuta[r] = c;
+      } else {
+        pendientes.add(r);
+      }
+    }
+
+    const lote = 40;
+    for (var i = 0; i < pendientes.length; i += lote) {
+      final fin = min(i + lote, pendientes.length);
+      final parte = pendientes.sublist(i, fin);
+      final res = await compute(_leerLoteMetadatos, <String, Object?>{
+        'rutas': parte,
+        'portadas': dirPortadas,
+      });
+      for (final m in res) {
+        final pista = _Pista.fromMap(m);
+        porRuta[pista.ruta] = pista;
+        _cacheMeta[pista.ruta] = pista;
+      }
+      if (mounted) {
+        setState(() {
+          _progreso = fin / pendientes.length;
+          _cargaTexto = 'Leyendo etiquetas… $fin/${pendientes.length}';
+        });
+      }
+    }
+
+    if (pendientes.isNotEmpty) await _guardarCacheMeta();
+
+    if (mounted) {
+      setState(() {
+        _progreso = null;
+        _cargaTexto = null;
+      });
+    }
+
+    return [
+      for (final r in rutas)
+        if (porRuta[r] != null) porRuta[r]!,
+    ];
+  }
+
+  // ======================= Lógica de reproducción =======================
 
   void _registrarDuracionActual(Duration? duracion) {
     if (duracion == null || duracion <= Duration.zero) return;
@@ -122,67 +636,164 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
-  Future<void> _guardarPersistencia() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_kRutasKey, _rutasCola);
-    await prefs.setString(_kTituloKey, _tituloApp);
+  AudioSource _construirFuente(_Pista pista, Uri? artDefault) {
+    final tieneCover = pista.portada != null && File(pista.portada!).existsSync();
+    return AudioSource.file(
+      pista.ruta,
+      tag: MediaItem(
+        id: pista.ruta,
+        title: pista.titulo,
+        artist: pista.artista,
+        album: pista.album,
+        duration: pista.duracion,
+        artUri: tieneCover ? Uri.file(pista.portada!) : artDefault,
+        extras: {if (tieneCover) 'portada': pista.portada},
+      ),
+    );
   }
 
-  List<AudioSource> _construirFuentes(List<String> rutas, Uri? artUri) {
-    return rutas
-        .map(
-          (ruta) => AudioSource.file(
-            ruta,
-            tag: MediaItem(
-              id: ruta,
-              title: p.basenameWithoutExtension(ruta),
-              album: p.basename(p.dirname(ruta)),
-              artUri: artUri,
-            ),
-          ),
-        )
-        .toList();
+  List<AudioSource> _construirFuentes(List<_Pista> pistas, Uri? artDefault) {
+    return pistas.map((e) => _construirFuente(e, artDefault)).toList();
   }
 
-  Future<void> _cargarRutas(
+  /// Reemplaza toda la cola. Permite reanudar en una pista y posición concretas.
+  Future<void> _reemplazarCola(
     List<String> rutas, {
     required String titulo,
-    bool agregar = false,
+    int indice = 0,
+    Duration posicion = Duration.zero,
   }) async {
+    final pistas = await _prepararPistas(rutas);
+    if (pistas.isEmpty) {
+      _aviso('No se encontraron archivos de audio válidos.');
+      return;
+    }
     final artUri = await _obtenerPortadaDefaultUri();
 
-    if (agregar) {
-      final existentes = _rutasCola.toSet();
-      final nuevas = rutas.where((r) => !existentes.contains(r)).toList();
+    await _player.stop();
+    _pistas
+      ..clear()
+      ..addAll(pistas);
+    final conocidas = _pistas.map((e) => e.ruta).toSet();
+    _duraciones.removeWhere((ruta, _) => !conocidas.contains(ruta));
+    _tituloApp = titulo;
+
+    await _player.setAudioSources(
+      _construirFuentes(pistas, artUri),
+      initialIndex: indice.clamp(0, pistas.length - 1),
+      initialPosition: posicion,
+    );
+    await _guardarPersistencia();
+    if (mounted) setState(() {});
+  }
+
+  /// Agrega pistas al final o "a continuación" de la que está sonando.
+  Future<void> _agregarRutas(
+    List<String> rutas, {
+    required bool siguiente,
+  }) async {
+    if (_pistas.isEmpty) {
+      await _reemplazarCola(rutas, titulo: p.basename(p.dirname(rutas.first)));
+      return;
+    }
+    if (siguiente && _player.shuffleModeEnabled) {
+      _aviso('Desactiva el aleatorio para elegir qué suena a continuación.');
+      return;
+    }
+
+    final artUri = await _obtenerPortadaDefaultUri();
+    final existentes = _pistas.map((e) => e.ruta).toSet();
+    final rutasNuevas = rutas.where((r) => !existentes.contains(r)).toList();
+    final nuevas = await _prepararPistas(rutasNuevas);
+
+    if (!siguiente) {
       if (nuevas.isEmpty) {
         _aviso('Esas pistas ya estaban en la cola.');
         return;
       }
-      final inicioIndice = _rutasCola.length;
-      _rutasCola.addAll(nuevas);
+      _pistas.addAll(nuevas);
       await _player.addAudioSources(_construirFuentes(nuevas, artUri));
-      await _guardarPersistencia();
-      if (_player.sequenceState == null && _rutasCola.isNotEmpty) {
-        await _player.setAudioSources(
-          _construirFuentes(_rutasCola, artUri),
-          initialIndex: inicioIndice,
-        );
-      }
-    } else {
-      _rutasCola
-        ..clear()
-        ..addAll(rutas);
-      _duraciones.removeWhere((ruta, _) => !_rutasCola.contains(ruta));
-      _tituloApp = titulo;
-      await _player.stop();
-      await _player.setAudioSources(
-        _construirFuentes(_rutasCola, artUri),
-        initialIndex: 0,
+      _aviso(
+        nuevas.length == 1
+            ? 'Agregada al final de la cola.'
+            : '${nuevas.length} canciones agregadas al final.',
       );
-      await _guardarPersistencia();
+    } else {
+      final idxActual = _player.currentIndex;
+      final rutaActual = (idxActual != null && idxActual < _pistas.length)
+          ? _pistas[idxActual].ruta
+          : null;
+      final porRuta = {for (final n in nuevas) n.ruta: n};
+      var colocadas = 0;
+
+      for (final ruta in rutas) {
+        final cur = rutaActual == null
+            ? -1
+            : _pistas.indexWhere((e) => e.ruta == rutaActual);
+        final i = _pistas.indexWhere((e) => e.ruta == ruta);
+
+        if (i >= 0) {
+          if (ruta == rutaActual) continue;
+          // Ya estaba en la cola: se mueve justo después de la actual.
+          final destino = i < cur ? cur + colocadas : cur + 1 + colocadas;
+          if (destino != i) {
+            await _player.moveAudioSource(i, destino);
+            final t = _pistas.removeAt(i);
+            _pistas.insert(destino, t);
+          }
+          colocadas++;
+        } else {
+          final nueva = porRuta[ruta];
+          if (nueva == null) continue;
+          final destino = cur + 1 + colocadas;
+          await _player.insertAudioSource(destino, _construirFuente(nueva, artUri));
+          _pistas.insert(destino, nueva);
+          colocadas++;
+        }
+      }
+      _aviso(
+        colocadas == 1
+            ? 'Sonará a continuación.'
+            : '$colocadas canciones sonarán a continuación.',
+      );
     }
 
+    await _guardarPersistencia();
     if (mounted) setState(() {});
+  }
+
+  Future<void> _quitarPista(String ruta) async {
+    final idx = _pistas.indexWhere((e) => e.ruta == ruta);
+    if (idx < 0) return;
+    // Primero la lista local (síncrono): Dismissible lo exige.
+    _pistas.removeAt(idx);
+    _duraciones.remove(ruta);
+    if (_pistas.isEmpty) _tituloApp = 'Play.py';
+    if (mounted) setState(() {});
+
+    await _player.removeAudioSourceAt(idx);
+    await _guardarPersistencia();
+  }
+
+  Future<void> _reordenar(int viejo, int nuevo) async {
+    if (nuevo > viejo) nuevo -= 1;
+    if (viejo == nuevo) return;
+    final t = _pistas.removeAt(viejo);
+    _pistas.insert(nuevo, t);
+    if (mounted) setState(() {});
+
+    await _player.moveAudioSource(viejo, nuevo);
+    await _guardarPersistencia();
+  }
+
+  Future<void> _moverAlFinal(_Pista pista) async {
+    if (_player.shuffleModeEnabled) {
+      _aviso('Desactiva el aleatorio para cambiar el orden de la cola.');
+      return;
+    }
+    final idx = _pistas.indexWhere((e) => e.ruta == pista.ruta);
+    if (idx < 0 || idx == _pistas.length - 1) return;
+    await _reordenar(idx, _pistas.length); // _reordenar ajusta el índice final
   }
 
   Future<void> _restaurarCola() async {
@@ -193,27 +804,53 @@ class _PlayerPageState extends State<PlayerPage> {
       final guardadas = prefs.getStringList(_kRutasKey) ?? const <String>[];
       final tituloGuardado = prefs.getString(_kTituloKey);
 
-      final validas = guardadas
-          .where((ruta) => File(ruta).existsSync())
-          .toList();
+      final validas = guardadas.where((r) => File(r).existsSync()).toList();
 
       if (validas.isEmpty) {
-        if (guardadas.isNotEmpty) {
-          await prefs.remove(_kRutasKey);
-        }
+        if (guardadas.isNotEmpty) await prefs.remove(_kRutasKey);
         return;
       }
 
-      final titulo = tituloGuardado ?? p.basename(p.dirname(validas.first));
-      await _cargarRutas(validas, titulo: titulo, agregar: false);
-
-      if (validas.length != guardadas.length) {
-        await _guardarPersistencia();
+      // Ubicar la pista que sonaba (por ruta, por si faltan archivos).
+      final indiceGuardado = prefs.getInt(_kIndiceKey) ?? 0;
+      final rutaActual = (indiceGuardado >= 0 && indiceGuardado < guardadas.length)
+          ? guardadas[indiceGuardado]
+          : null;
+      var indice = rutaActual != null ? validas.indexOf(rutaActual) : 0;
+      var posMs = prefs.getInt(_kPosKey) ?? 0;
+      if (indice < 0) {
+        indice = 0;
+        posMs = 0;
       }
+
+      final titulo = tituloGuardado ?? p.basename(p.dirname(validas.first));
+      await _reemplazarCola(
+        validas,
+        titulo: titulo,
+        indice: indice,
+        posicion: Duration(milliseconds: posMs),
+      );
+
+      // Modos de repetición y aleatorio.
+      final loopIdx = (prefs.getInt(_kLoopKey) ?? 0).clamp(0, LoopMode.values.length - 1);
+      await _player.setLoopMode(LoopMode.values[loopIdx]);
+      if (prefs.getBool(_kShuffleKey) ?? false) {
+        await _player.shuffle();
+        await _player.setShuffleModeEnabled(true);
+      }
+
+      if (validas.length != guardadas.length) await _guardarPersistencia();
     } catch (e) {
       debugPrint('Error al restaurar cola: $e');
     } finally {
-      if (mounted) setState(() => _cargando = false);
+      _restaurando = false;
+      if (mounted) {
+        setState(() {
+          _cargando = false;
+          _cargaTexto = null;
+          _progreso = null;
+        });
+      }
     }
   }
 
@@ -270,11 +907,7 @@ class _PlayerPageState extends State<PlayerPage> {
                   .toLowerCase()
                   .compareTo(p.basename(b).toLowerCase()),
             );
-            await _cargarRutas(
-              encontradas,
-              titulo: p.basename(ruta),
-              agregar: false,
-            );
+            await _reemplazarCola(encontradas, titulo: p.basename(ruta));
             return;
           }
         } on FileSystemException {
@@ -282,24 +915,28 @@ class _PlayerPageState extends State<PlayerPage> {
         }
       }
 
-      if (mounted) {
-        setState(() => _cargando = false);
-      }
+      if (mounted) setState(() => _cargando = false);
       _aviso(
         'Este sistema no permite escanear esa carpeta directo; selecciona las pistas de la carpeta.',
       );
-      await _seleccionarArchivos(agregar: false);
+      await _seleccionarArchivos();
     } catch (e) {
       _aviso('Error al leer la carpeta: $e');
     } finally {
-      if (mounted) setState(() => _cargando = false);
+      if (mounted) {
+        setState(() {
+          _cargando = false;
+          _cargaTexto = null;
+          _progreso = null;
+        });
+      }
     }
   }
 
-  Future<void> _seleccionarArchivos({bool agregar = false}) async {
-    if (!await _pedirPermiso()) {
-      return;
-    }
+  Future<void> _seleccionarArchivos({
+    _ModoAgregar modo = _ModoAgregar.reemplazar,
+  }) async {
+    if (!await _pedirPermiso()) return;
 
     setState(() => _cargando = true);
     try {
@@ -329,21 +966,34 @@ class _PlayerPageState extends State<PlayerPage> {
             p.basename(a).toLowerCase().compareTo(p.basename(b).toLowerCase()),
       );
 
-      await _cargarRutas(
-        seleccionadas,
-        titulo: p.basename(p.dirname(seleccionadas.first)),
-        agregar: agregar,
-      );
+      switch (modo) {
+        case _ModoAgregar.reemplazar:
+          await _reemplazarCola(
+            seleccionadas,
+            titulo: p.basename(p.dirname(seleccionadas.first)),
+          );
+        case _ModoAgregar.alFinal:
+          await _agregarRutas(seleccionadas, siguiente: false);
+        case _ModoAgregar.siguiente:
+          await _agregarRutas(seleccionadas, siguiente: true);
+      }
     } catch (e) {
       _aviso('Error al cargar los archivos: $e');
     } finally {
-      if (mounted) setState(() => _cargando = false);
+      if (mounted) {
+        setState(() {
+          _cargando = false;
+          _cargaTexto = null;
+          _progreso = null;
+        });
+      }
     }
   }
 
   Future<void> _limpiarCola() async {
     await _player.stop();
-    _rutasCola.clear();
+    await _player.clearAudioSources();
+    _pistas.clear();
     _duraciones.clear();
     _tituloApp = 'Play.py';
     await _guardarPersistencia();
@@ -356,122 +1006,730 @@ class _PlayerPageState extends State<PlayerPage> {
     return d.inHours > 0 ? '${d.inHours}:$m:$s' : '$m:$s';
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final tieneCola = _rutasCola.isNotEmpty;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Play.py'),
-        actions: [
-          IconButton(
-            tooltip: 'Elegir carpeta',
-            icon: const Icon(Icons.folder_open),
-            onPressed: _elegirCarpetaInteligente,
-          ),
-          if (tieneCola)
-            IconButton(
-              tooltip: 'Agregar canciones',
-              icon: const Icon(Icons.playlist_add),
-              onPressed: () => _seleccionarArchivos(agregar: true),
-            ),
-          if (tieneCola)
-            IconButton(
-              tooltip: 'Limpiar cola',
-              icon: const Icon(Icons.clear_all),
-              onPressed: _limpiarCola,
-            ),
-        ],
-      ),
-      body: _cargando
-          ? const Center(child: CircularProgressIndicator())
-          : !tieneCola
-          ? Center(
-              child: FilledButton.icon(
-                onPressed: _elegirCarpetaInteligente,
-                icon: const Icon(Icons.folder_open),
-                label: const Text('Elegir carpeta de música'),
+  // ======================= Hojas de opciones =======================
+
+  Future<void> _mostrarHoja({
+    String? titulo,
+    required List<_OpcionHoja> opciones,
+  }) {
+    final ios = _ios(context);
+    final scheme = Theme.of(context).colorScheme;
+
+    return showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      builder: (ctx) {
+        final lista = Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (titulo != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+                child: Text(
+                  titulo,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(ctx).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ),
-            )
-          : Column(
-              children: [
-                Expanded(child: _cola()),
-                _controles(),
-              ],
-            ),
+            for (final o in opciones)
+              ListTile(
+                leading: Icon(
+                  _icono(ctx, o.material, o.cupertino),
+                  color: o.destructiva ? scheme.error : null,
+                ),
+                title: Text(
+                  o.texto,
+                  style: TextStyle(color: o.destructiva ? scheme.error : null),
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  o.alElegir();
+                },
+              ),
+            const SizedBox(height: 8),
+          ],
+        );
+
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: ios
+                ? GlassBox(radius: 28, blur: 30, child: lista)
+                : Material(
+                    color: scheme.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(28),
+                    clipBehavior: Clip.antiAlias,
+                    child: lista,
+                  ),
+          ),
+        );
+      },
     );
   }
 
-  // ---------- Cola ----------
-  Widget _cola() {
-    return StreamBuilder<SequenceState?>(
-      stream: _player.sequenceStateStream,
-      builder: (context, snap) {
-        final estado = snap.data;
-        final cola = estado?.effectiveSequence ?? const <IndexedAudioSource>[];
-        if (cola.isEmpty) {
-          return const Center(child: Text('La cola está vacía'));
-        }
-        return ListView.builder(
-          itemCount: cola.length,
-          itemBuilder: (context, i) {
-            final fuente = cola[i];
-            final item = fuente.tag as MediaItem;
-            final actual = fuente == estado!.currentSource;
-            final duracion = _duraciones[item.id];
-            final textoDuracion = duracion != null ? _fmt(duracion) : '--:--';
+  void _menuAgregar() {
+    _mostrarHoja(
+      titulo: 'Agregar canciones',
+      opciones: [
+        _OpcionHoja(
+          Icons.playlist_add_rounded,
+          CupertinoIcons.add_circled,
+          'Agregar al final de la cola',
+          () => _seleccionarArchivos(modo: _ModoAgregar.alFinal),
+        ),
+        _OpcionHoja(
+          Icons.queue_play_next_rounded,
+          CupertinoIcons.arrow_turn_down_right,
+          'Reproducir a continuación',
+          () => _seleccionarArchivos(modo: _ModoAgregar.siguiente),
+        ),
+      ],
+    );
+  }
 
-            return Dismissible(
-              key: ValueKey('${item.id}#$i'),
-              direction: DismissDirection.endToStart,
-              background: Container(
-                color: Colors.red.shade700,
-                alignment: Alignment.centerRight,
-                padding: const EdgeInsets.only(right: 20),
-                child: const Icon(Icons.delete, color: Colors.white),
-              ),
-              onDismissed: (_) async {
-                final idx = estado.sequence.indexOf(fuente);
-                if (idx >= 0) {
-                  await _player.removeAudioSourceAt(idx);
-                  _rutasCola.remove(item.id);
-                  _duraciones.remove(item.id);
-                  if (_rutasCola.isEmpty) {
-                    _tituloApp = 'Play.py';
-                  }
-                  await _guardarPersistencia();
-                  if (mounted) setState(() {});
-                }
-              },
-              child: ListTile(
-                leading: Icon(
-                  actual ? Icons.graphic_eq : Icons.music_note,
-                  color: actual ? Theme.of(context).colorScheme.primary : null,
-                ),
-                title: Text(
-                  item.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontWeight: actual ? FontWeight.bold : FontWeight.normal,
+  void _opcionesPista(_Pista pista) {
+    _mostrarHoja(
+      titulo: pista.titulo,
+      opciones: [
+        _OpcionHoja(
+          Icons.queue_play_next_rounded,
+          CupertinoIcons.arrow_turn_down_right,
+          'Reproducir a continuación',
+          () => _agregarRutas([pista.ruta], siguiente: true),
+        ),
+        _OpcionHoja(
+          Icons.vertical_align_bottom_rounded,
+          CupertinoIcons.arrow_down,
+          'Mover al final de la cola',
+          () => _moverAlFinal(pista),
+        ),
+        _OpcionHoja(
+          Icons.delete_rounded,
+          CupertinoIcons.trash,
+          'Quitar de la cola',
+          () => _quitarPista(pista.ruta),
+          destructiva: true,
+        ),
+      ],
+    );
+  }
+
+  // ======================= UI =======================
+
+  @override
+  Widget build(BuildContext context) {
+    final tieneCola = _pistas.isNotEmpty;
+
+    return Scaffold(
+      body: Stack(
+        children: [
+          const Positioned.fill(child: _Fondo()),
+          StreamBuilder<SequenceState?>(
+            stream: _player.sequenceStateStream,
+            builder: (context, snap) {
+              final estado = snap.data;
+              return Stack(
+                children: [
+                  _contenido(estado),
+                  if (tieneCola)
+                    Positioned(
+                      left: 12,
+                      right: 12,
+                      bottom: 0,
+                      child: SafeArea(
+                        top: false,
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: _panel(estado),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+          if (_cargando)
+            Positioned.fill(
+              child: ColoredBox(
+                color: _a(Colors.black, 0.35),
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CircularProgressIndicator(value: _progreso),
+                      if (_cargaTexto != null) ...[
+                        const SizedBox(height: 16),
+                        Text(
+                          _cargaTexto!,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
-                trailing: Text(
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  // ---------- Botón de acción del encabezado ----------
+  Widget _accion(
+    IconData material,
+    IconData cupertino,
+    String tip,
+    VoidCallback onPressed,
+  ) {
+    if (_ios(context)) {
+      return Padding(
+        padding: const EdgeInsets.only(left: 8),
+        child: GlassBox(
+          radius: 22,
+          blur: 20,
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: IconButton(
+              tooltip: tip,
+              icon: Icon(cupertino, size: 20),
+              onPressed: onPressed,
+            ),
+          ),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: IconButton.filledTonal(
+        tooltip: tip,
+        icon: Icon(material),
+        onPressed: onPressed,
+      ),
+    );
+  }
+
+  // ---------- Contenido principal (encabezado + cola) ----------
+  Widget _contenido(SequenceState? estado) {
+    final tieneCola = _pistas.isNotEmpty;
+    final scheme = Theme.of(context).colorScheme;
+    final ios = _ios(context);
+    final bottomSafe = MediaQuery.of(context).padding.bottom;
+
+    final aleatorio = estado?.shuffleModeEnabled ?? false;
+    final tagActual = estado?.currentSource?.tag;
+    final rutaActual = tagActual is MediaItem ? tagActual.id : null;
+
+    // Con aleatorio se muestra el orden de reproducción real; sin él, el
+    // orden de la cola (editable con arrastre).
+    final mapa = {for (final pi in _pistas) pi.ruta: pi};
+    final visibles = <_Pista>[];
+    if (aleatorio && estado != null) {
+      for (final s in estado.effectiveSequence) {
+        final t = s.tag;
+        if (t is MediaItem && mapa[t.id] != null) visibles.add(mapa[t.id]!);
+      }
+    } else {
+      visibles.addAll(_pistas);
+    }
+
+    return CustomScrollView(
+      physics: ios
+          ? const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics())
+          : const AlwaysScrollableScrollPhysics(),
+      slivers: [
+        SliverAppBar.large(
+          pinned: true,
+          backgroundColor: Colors.transparent,
+          surfaceTintColor: Colors.transparent,
+          scrolledUnderElevation: 0,
+          title: Text(
+            'Play.py',
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              letterSpacing: ios ? -0.5 : 0,
+            ),
+          ),
+          actions: [
+            _accion(
+              Icons.folder_open_rounded,
+              CupertinoIcons.folder,
+              'Elegir carpeta',
+              _elegirCarpetaInteligente,
+            ),
+            if (tieneCola)
+              _accion(
+                Icons.playlist_add_rounded,
+                CupertinoIcons.add,
+                'Agregar canciones',
+                _menuAgregar,
+              ),
+            if (tieneCola)
+              _accion(
+                Icons.clear_all_rounded,
+                CupertinoIcons.trash,
+                'Limpiar cola',
+                _limpiarCola,
+              ),
+            const SizedBox(width: 12),
+          ],
+        ),
+        if (!tieneCola)
+          SliverFillRemaining(hasScrollBody: false, child: _vacio(scheme))
+        else ...[
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '$_tituloApp · ${_pistas.length} canciones',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  if (aleatorio)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        'Aleatorio activo: desactívalo para reordenar la cola.',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: scheme.primary,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          if (aleatorio)
+            SliverList.builder(
+              itemCount: visibles.length,
+              itemBuilder: (context, i) => _itemCola(
+                visibles[i],
+                i,
+                actual: visibles[i].ruta == rutaActual,
+                reordenable: false,
+              ),
+            )
+          else
+            SliverReorderableList(
+              itemCount: visibles.length,
+              onReorder: _reordenar,
+              // Durante el arrastre la fila vive en el Overlay, fuera del
+              // Scaffold: sin este Material, ListTile lanza "No Material widget found".
+              proxyDecorator: (child, index, animation) {
+                return AnimatedBuilder(
+                  animation: animation,
+                  builder: (context, c) {
+                    final t = Curves.easeInOut.transform(animation.value);
+                    return Transform.scale(
+                      scale: 1 + 0.03 * t,
+                      child: Material(type: MaterialType.transparency, child: c),
+                    );
+                  },
+                  child: child,
+                );
+              },
+              itemBuilder: (context, i) => _itemCola(
+                visibles[i],
+                i,
+                actual: visibles[i].ruta == rutaActual,
+                reordenable: true,
+              ),
+            ),
+          SliverToBoxAdapter(
+            child: SizedBox(height: _kAlturaPanel + bottomSafe),
+          ),
+        ],
+      ],
+    );
+  }
+
+  // ---------- Estado vacío ----------
+  Widget _vacio(ColorScheme scheme) {
+    final ios = _ios(context);
+    final icono = Icon(
+      _icono(context, Icons.library_music_rounded, CupertinoIcons.music_note_list),
+      size: 52,
+      color: ios ? scheme.primary : scheme.onPrimaryContainer,
+    );
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (ios)
+              GlassBox(
+                radius: 60,
+                child: SizedBox(width: 120, height: 120, child: Center(child: icono)),
+              )
+            else
+              Container(
+                width: 120,
+                height: 120,
+                decoration: BoxDecoration(
+                  color: scheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(40),
+                ),
+                child: Center(child: icono),
+              ),
+            const SizedBox(height: 28),
+            Text(
+              'Tu música, sin conexión',
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Elige una carpeta de tu teléfono y empieza a escuchar.',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 28),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
+                shape: const StadiumBorder(),
+              ),
+              onPressed: _elegirCarpetaInteligente,
+              icon: Icon(
+                _icono(context, Icons.folder_open_rounded, CupertinoIcons.folder),
+              ),
+              label: const Text('Elegir carpeta de música'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ---------- Carátula (la de la pista o tu portada por defecto) ----------
+  Widget _caratula(double tam, {String? portada}) {
+    final scheme = Theme.of(context).colorScheme;
+    final radio = BorderRadius.circular(tam * 0.28);
+
+    final respaldo = Container(
+      width: tam,
+      height: tam,
+      decoration: BoxDecoration(
+        borderRadius: radio,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [scheme.primary, scheme.tertiary],
+        ),
+      ),
+      child: Icon(
+        _icono(context, Icons.music_note_rounded, CupertinoIcons.music_note),
+        color: Colors.white,
+        size: tam * 0.5,
+      ),
+    );
+
+    final porDefecto = Image.asset(
+      _kPortadaAsset,
+      fit: BoxFit.cover,
+      errorBuilder: (c, e, s) => respaldo,
+    );
+
+    final Widget imagen = portada == null
+        ? porDefecto
+        : Image.file(
+            File(portada),
+            fit: BoxFit.cover,
+            cacheWidth: (tam * 3).round(),
+            errorBuilder: (c, e, s) => porDefecto,
+          );
+
+    return ClipRRect(
+      borderRadius: radio,
+      child: SizedBox(width: tam, height: tam, child: imagen),
+    );
+  }
+
+  // ---------- Elemento de la cola ----------
+  Widget _itemCola(
+    _Pista pista,
+    int i, {
+    required bool actual,
+    required bool reordenable,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final ios = _ios(context);
+
+    final duracion = _duraciones[pista.ruta] ?? pista.duracion;
+    final textoDuracion = duracion != null ? _fmt(duracion) : '--:--';
+
+    final colorTile = actual
+        ? (ios ? _a(scheme.primary, dark ? 0.35 : 0.22) : scheme.secondaryContainer)
+        : (ios
+              ? _a(Colors.white, dark ? 0.07 : 0.55)
+              : scheme.surfaceContainerHigh);
+
+    final colorPrincipal = actual
+        ? (ios ? scheme.primary : scheme.onSecondaryContainer)
+        : scheme.onSurface;
+
+    final subtitulo = [
+      pista.artista,
+      pista.album,
+    ].whereType<String>().where((s) => s.isNotEmpty).join(' · ');
+
+    // Miniatura: carátula real si existe; si no, el icono de siempre.
+    final Widget leading;
+    if (pista.portada != null) {
+      leading = Stack(
+        children: [
+          _caratula(46, portada: pista.portada),
+          if (actual)
+            Positioned.fill(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(46 * 0.28),
+                child: ColoredBox(
+                  color: _a(Colors.black, 0.45),
+                  child: Icon(
+                    _icono(context, Icons.graphic_eq_rounded, CupertinoIcons.waveform),
+                    color: Colors.white,
+                    size: 22,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+    } else {
+      leading = Container(
+        width: 46,
+        height: 46,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          color: actual ? scheme.primary : _a(scheme.primary, dark ? 0.22 : 0.12),
+        ),
+        child: Icon(
+          actual
+              ? _icono(context, Icons.graphic_eq_rounded, CupertinoIcons.waveform)
+              : _icono(context, Icons.music_note_rounded, CupertinoIcons.music_note),
+          color: actual ? scheme.onPrimary : scheme.primary,
+          size: 22,
+        ),
+      );
+    }
+
+    return Padding(
+      key: ValueKey(pista.ruta),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(ios ? 20 : 24),
+        child: Dismissible(
+          key: ValueKey('d_${pista.ruta}'),
+          direction: DismissDirection.endToStart,
+          background: Container(
+            color: Colors.red.shade700,
+            alignment: Alignment.centerRight,
+            padding: const EdgeInsets.only(right: 24),
+            child: Icon(
+              _icono(context, Icons.delete_rounded, CupertinoIcons.trash),
+              color: Colors.white,
+            ),
+          ),
+          onDismissed: (_) => _quitarPista(pista.ruta),
+          child: ListTile(
+            tileColor: colorTile,
+            contentPadding: const EdgeInsets.only(left: 14, right: 8, top: 2, bottom: 2),
+            leading: leading,
+            title: Text(
+              pista.titulo,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colorPrincipal,
+                fontWeight: actual ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+            subtitle: Text(
+              subtitulo,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: scheme.onSurfaceVariant),
+            ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
                   textoDuracion,
                   style: TextStyle(
                     fontFeatures: const [FontFeature.tabularFigures()],
-                    color: actual
-                        ? Theme.of(context).colorScheme.primary
-                        : Theme.of(context).colorScheme.onSurfaceVariant,
+                    color: actual ? colorPrincipal : scheme.onSurfaceVariant,
                   ),
                 ),
-                onTap: () async {
-                  final idx = estado.sequence.indexOf(fuente);
-                  if (idx >= 0) {
-                    await _player.seek(Duration.zero, index: idx);
-                    _player.play();
-                  }
-                },
+                if (reordenable)
+                  ReorderableDragStartListener(
+                    index: i,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      child: Icon(
+                        _icono(
+                          context,
+                          Icons.drag_handle_rounded,
+                          CupertinoIcons.line_horizontal_3,
+                        ),
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            onTap: () async {
+              final idx = _pistas.indexWhere((e) => e.ruta == pista.ruta);
+              if (idx >= 0) {
+                await _player.seek(Duration.zero, index: idx);
+                _player.play();
+              }
+            },
+            onLongPress: () => _opcionesPista(pista),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ---------- Panel flotante "Reproduciendo" ----------
+  Widget _panel(SequenceState? estado) {
+    final scheme = Theme.of(context).colorScheme;
+    final ios = _ios(context);
+
+    final tag = estado?.currentSource?.tag;
+    final item = tag is MediaItem ? tag : null;
+    final portada = item?.extras?['portada'] as String?;
+    final subtitulo = [
+      item?.artist,
+      item?.album,
+    ].whereType<String>().where((s) => s.isNotEmpty).join(' · ');
+
+    final contenido = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            _caratula(60, portada: portada),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item?.title ?? 'Nada en reproducción',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitulo,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
               ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        _barraProgreso(),
+        _botones(),
+      ],
+    );
+
+    if (ios) {
+      return GlassBox(
+        radius: 34,
+        blur: 32,
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 10),
+        child: contenido,
+      );
+    }
+
+    return Material(
+      color: scheme.surfaceContainerHigh,
+      elevation: 3,
+      shadowColor: _a(Colors.black, 0.35),
+      borderRadius: BorderRadius.circular(32),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 10),
+        child: contenido,
+      ),
+    );
+  }
+
+  // ---------- Barra de progreso ----------
+  Widget _barraProgreso() {
+    final scheme = Theme.of(context).colorScheme;
+    final ios = _ios(context);
+
+    return StreamBuilder<Duration?>(
+      stream: _player.durationStream,
+      builder: (context, durSnap) {
+        final total = durSnap.data ?? Duration.zero;
+        return StreamBuilder<Duration>(
+          stream: _player.positionStream,
+          builder: (context, posSnap) {
+            var pos = posSnap.data ?? Duration.zero;
+            if (pos > total) pos = total;
+            final estiloTiempo = Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            );
+            return Column(
+              children: [
+                SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    trackHeight: ios ? 4 : 6,
+                    thumbShape: RoundSliderThumbShape(
+                      enabledThumbRadius: ios ? 6 : 8,
+                    ),
+                    overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+                    inactiveTrackColor: _a(scheme.onSurface, 0.15),
+                  ),
+                  child: Slider(
+                    value: pos.inMilliseconds.toDouble(),
+                    max: total.inMilliseconds.toDouble().clamp(1, double.infinity),
+                    onChanged: (v) =>
+                        _player.seek(Duration(milliseconds: v.round())),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(_fmt(pos), style: estiloTiempo),
+                      Text(_fmt(total), style: estiloTiempo),
+                    ],
+                  ),
+                ),
+              ],
             );
           },
         );
@@ -479,131 +1737,127 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
-  // ---------- Controles ----------
-  Widget _controles() {
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            StreamBuilder<Duration?>(
-              stream: _player.durationStream,
-              builder: (context, durSnap) {
-                final total = durSnap.data ?? Duration.zero;
-                return StreamBuilder<Duration>(
-                  stream: _player.positionStream,
-                  builder: (context, posSnap) {
-                    var pos = posSnap.data ?? Duration.zero;
-                    if (pos > total) pos = total;
-                    return Column(
-                      children: [
-                        Slider(
-                          value: pos.inMilliseconds.toDouble(),
-                          max: total.inMilliseconds.toDouble().clamp(
-                            1,
-                            double.infinity,
-                          ),
-                          onChanged: (v) =>
-                              _player.seek(Duration(milliseconds: v.round())),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [Text(_fmt(pos)), Text(_fmt(total))],
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-                );
+  // ---------- Botones de control ----------
+  Widget _botones() {
+    final scheme = Theme.of(context).colorScheme;
+    final ios = _ios(context);
+
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      children: [
+        // Aleatorio
+        StreamBuilder<bool>(
+          stream: _player.shuffleModeEnabledStream,
+          builder: (context, snap) {
+            final activo = snap.data ?? false;
+            return IconButton(
+              tooltip: 'Aleatorio',
+              icon: Icon(
+                _icono(context, Icons.shuffle_rounded, CupertinoIcons.shuffle),
+                color: activo ? scheme.primary : scheme.onSurfaceVariant,
+              ),
+              onPressed: () async {
+                if (!activo) await _player.shuffle();
+                await _player.setShuffleModeEnabled(!activo);
               },
-            ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                // Aleatorio
-                StreamBuilder<bool>(
-                  stream: _player.shuffleModeEnabledStream,
-                  builder: (context, snap) {
-                    final activo = snap.data ?? false;
-                    return IconButton(
-                      tooltip: 'Aleatorio',
-                      icon: Icon(
-                        Icons.shuffle,
-                        color: activo
-                            ? Theme.of(context).colorScheme.primary
-                            : null,
-                      ),
-                      onPressed: () async {
-                        if (!activo) await _player.shuffle();
-                        await _player.setShuffleModeEnabled(!activo);
-                      },
-                    );
-                  },
-                ),
-                IconButton(
-                  iconSize: 36,
-                  icon: const Icon(Icons.skip_previous),
-                  onPressed: _player.seekToPrevious,
-                ),
-                // Play / Pausa
-                StreamBuilder<PlayerState>(
-                  stream: _player.playerStateStream,
-                  builder: (context, snap) {
-                    final st = snap.data;
-                    final procesando = st?.processingState;
-                    if (procesando == ProcessingState.loading ||
-                        procesando == ProcessingState.buffering) {
-                      return const SizedBox(
-                        width: 56,
-                        height: 56,
-                        child: Padding(
-                          padding: EdgeInsets.all(14),
-                          child: CircularProgressIndicator(),
-                        ),
-                      );
-                    }
-                    final sonando = st?.playing ?? false;
-                    return IconButton.filled(
-                      iconSize: 40,
-                      icon: Icon(sonando ? Icons.pause : Icons.play_arrow),
-                      onPressed: sonando ? _player.pause : _player.play,
-                    );
-                  },
-                ),
-                IconButton(
-                  iconSize: 36,
-                  icon: const Icon(Icons.skip_next),
-                  onPressed: _player.seekToNext,
-                ),
-                // Repetir
-                StreamBuilder<LoopMode>(
-                  stream: _player.loopModeStream,
-                  builder: (context, snap) {
-                    final modo = snap.data ?? LoopMode.off;
-                    const orden = [LoopMode.off, LoopMode.all, LoopMode.one];
-                    return IconButton(
-                      tooltip: 'Repetir',
-                      icon: Icon(
-                        modo == LoopMode.one ? Icons.repeat_one : Icons.repeat,
-                        color: modo == LoopMode.off
-                            ? null
-                            : Theme.of(context).colorScheme.primary,
-                      ),
-                      onPressed: () => _player.setLoopMode(
-                        orden[(orden.indexOf(modo) + 1) % orden.length],
-                      ),
-                    );
-                  },
-                ),
-              ],
-            ),
-          ],
+            );
+          },
         ),
-      ),
+        // Anterior
+        IconButton(
+          iconSize: 34,
+          icon: Icon(
+            _icono(context, Icons.skip_previous_rounded, CupertinoIcons.backward_fill),
+          ),
+          onPressed: _player.seekToPrevious,
+        ),
+        // Play / Pausa
+        StreamBuilder<PlayerState>(
+          stream: _player.playerStateStream,
+          builder: (context, snap) {
+            final st = snap.data;
+            final procesando = st?.processingState;
+            if (procesando == ProcessingState.loading ||
+                procesando == ProcessingState.buffering) {
+              return const SizedBox(
+                width: 68,
+                height: 68,
+                child: Padding(
+                  padding: EdgeInsets.all(18),
+                  child: CircularProgressIndicator(),
+                ),
+              );
+            }
+            final sonando = st?.playing ?? false;
+            final alAccionar = sonando ? _player.pause : _player.play;
+
+            if (ios) {
+              return GlassBox(
+                radius: 34,
+                blur: 20,
+                tinte: _a(scheme.primary, 0.88),
+                child: SizedBox(
+                  width: 68,
+                  height: 68,
+                  child: IconButton(
+                    iconSize: 30,
+                    color: scheme.onPrimary,
+                    icon: Icon(
+                      sonando ? CupertinoIcons.pause_fill : CupertinoIcons.play_fill,
+                    ),
+                    onPressed: alAccionar,
+                  ),
+                ),
+              );
+            }
+
+            return IconButton.filled(
+              iconSize: 36,
+              style: IconButton.styleFrom(
+                fixedSize: const Size(72, 72),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(sonando ? 24 : 36),
+                ),
+              ),
+              icon: Icon(
+                sonando ? Icons.pause_rounded : Icons.play_arrow_rounded,
+              ),
+              onPressed: alAccionar,
+            );
+          },
+        ),
+        // Siguiente
+        IconButton(
+          iconSize: 34,
+          icon: Icon(
+            _icono(context, Icons.skip_next_rounded, CupertinoIcons.forward_fill),
+          ),
+          onPressed: _player.seekToNext,
+        ),
+        // Repetir
+        StreamBuilder<LoopMode>(
+          stream: _player.loopModeStream,
+          builder: (context, snap) {
+            final modo = snap.data ?? LoopMode.off;
+            const orden = [LoopMode.off, LoopMode.all, LoopMode.one];
+            final iconoModo = modo == LoopMode.one
+                ? _icono(context, Icons.repeat_one_rounded, CupertinoIcons.repeat_1)
+                : _icono(context, Icons.repeat_rounded, CupertinoIcons.repeat);
+            return IconButton(
+              tooltip: 'Repetir',
+              icon: Icon(
+                iconoModo,
+                color: modo == LoopMode.off
+                    ? scheme.onSurfaceVariant
+                    : scheme.primary,
+              ),
+              onPressed: () => _player.setLoopMode(
+                orden[(orden.indexOf(modo) + 1) % orden.length],
+              ),
+            );
+          },
+        ),
+      ],
     );
   }
 }
