@@ -883,7 +883,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
     setState(() => _cargando = true);
     try {
-      final ruta = await FilePicker.platform.getDirectoryPath();
+      // TODO: migrar a FilePicker.pickDirectory() + SAF; getDirectoryPath() está
+      // deprecado en file_picker 13 y devuelve un path que puede no ser legible.
+      // ignore: deprecated_member_use
+      final ruta = await FilePicker.getDirectoryPath();
       if (ruta == null || !mounted) return;
 
       final dir = Directory(ruta);
@@ -940,14 +943,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
     setState(() => _cargando = true);
     try {
-      final resultado = await FilePicker.platform.pickFiles(
+      final archivos = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: _extensiones.map((e) => e.substring(1)).toList(),
-        allowMultiple: true,
       );
-      if (resultado == null || !mounted) return;
+      if (archivos.isEmpty || !mounted) return;
 
-      final seleccionadas = resultado.paths
+      final seleccionadas = archivos
+          .map((archivo) => archivo.path)
           .whereType<String>()
           .where(
             (ruta) =>
