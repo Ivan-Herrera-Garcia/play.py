@@ -44,7 +44,7 @@
 
 ## Persistencia y caché
 
-- `SharedPreferences` guarda las rutas de la cola y el estado de reproducción (constantes `_k*Key` en `main.dart`). El estado se restaura en pausa; al agregar/quitar/reordenar pistas hay que actualizar a la vez la lista local `_pistas` y el `AudioPlayer` (son dos fuentes que deben quedar sincronizadas).
+- `SharedPreferences` guarda las rutas de la cola y el estado de reproducción (constantes `_k*Key` en `main.dart`). El estado se restaura en pausa; al agregar/quitar/reordenar pistas hay que actualizar a la vez la lista local `_pistas` y el `AudioPlayer` (son dos fuentes que deben quedar sincronizadas). También guarda las preferencias de tema (`tema_modo`, `tema_acento`), leídas en `main()` antes de `runApp()`.
 - Caché de metadatos: JSON `metadatos_cache_v1.json` en `getApplicationSupportDirectory()`, validado por tamaño + `mtime` de cada archivo. Carátulas deduplicadas por hash en `<support>/portadas/`. Si cambias los campos de `_Pista.toMap()`/`fromMap()` o el formato de portadas, **incrementa la versión del nombre** (`_v1` → `_v2`).
 - La portada por defecto se copia a `getTemporaryDirectory()` como `cover_default_v1.png` desde el asset `assets/cover_default.png`; cualquier asset nuevo debe declararse en `pubspec.yaml`.
 - La lectura de etiquetas corre en un Isolate vía `compute(_leerLoteMetadatos, ...)` en lotes de 40; no llames a `readMetadata` directo en el hilo de UI para listas grandes.

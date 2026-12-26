@@ -35,7 +35,9 @@ Future<void> main() async {
     artDownscaleWidth: _kPortadaAudioPx,
     artDownscaleHeight: _kPortadaAudioPx,
   );
-  runApp(const MusicaApp());
+  final tema = ControladorTema();
+  await tema.cargar();
+  runApp(MusicaApp(tema: tema));
 }
 
 // ======================= Utilidades de estilo =======================
@@ -56,12 +58,8 @@ IconData _icono(BuildContext c, IconData material, IconData cupertino) =>
 
 /// Paleta base. Único lugar con colores crudos de marca.
 abstract final class Paleta {
-  static const semilla = Color(0xFF6C47FF);
-
-  // Fondo (degradado + manchas de aurora)
-  static const fondoClaroInicio = Color(0xFFF2ECFF);
+  // Fondo base (el inicio del degradado se tiñe con el acento activo)
   static const fondoClaroFin = Color(0xFFFFFBFE);
-  static const fondoOscuroInicio = Color(0xFF1A1230);
   static const fondoOscuroFin = Color(0xFF09070F);
 
   // Superficies claras (porcelana lavanda)
@@ -107,6 +105,19 @@ abstract final class Paleta {
   static const sobreTerciarioOscuro = Color(0xFF003549);
   static const contenedorTerciarioOscuro = Color(0xFF004C68);
   static const sobreContenedorTerciarioOscuro = Color(0xFFC4E8FF);
+}
+
+/// Acentos disponibles. El violeta "Aurora" conserva la paleta curada original.
+enum AcentoTema {
+  aurora('Aurora', Color(0xFF6C47FF)),
+  oceano('Océano', Color(0xFF1E6BFF)),
+  bosque('Bosque', Color(0xFF0E9F6E)),
+  atardecer('Atardecer', Color(0xFFE0563F));
+
+  const AcentoTema(this.nombre, this.semilla);
+
+  final String nombre;
+  final Color semilla;
 }
 
 /// Escala de espaciado en múltiplos de 4.
@@ -157,23 +168,42 @@ abstract final class Cristal {
   static const tinteFilaOscuro = 0.08;
 }
 
-ColorScheme _esquema(Brightness brillo) {
+ColorScheme _esquema(Brightness brillo, AcentoTema acento) {
   final oscuro = brillo == Brightness.dark;
-  final base = ColorScheme.fromSeed(
-    seedColor: Paleta.semilla,
+  var base = ColorScheme.fromSeed(
+    seedColor: acento.semilla,
     brightness: brillo,
   );
 
+  // Aurora conserva los secundarios/terciarios curados a mano; el resto de
+  // acentos usa la armonía generada por Material 3 a partir de su semilla.
+  if (acento == AcentoTema.aurora) {
+    base = base.copyWith(
+      secondary: oscuro ? Paleta.secundarioOscuro : Paleta.secundarioClaro,
+      onSecondary: oscuro
+          ? Paleta.sobreSecundarioOscuro
+          : Paleta.sobreSecundarioClaro,
+      secondaryContainer: oscuro
+          ? Paleta.contenedorSecundarioOscuro
+          : Paleta.contenedorSecundarioClaro,
+      onSecondaryContainer: oscuro
+          ? Paleta.sobreContenedorSecundarioOscuro
+          : Paleta.sobreContenedorSecundarioClaro,
+      tertiary: oscuro ? Paleta.terciarioOscuro : Paleta.terciarioClaro,
+      onTertiary: oscuro
+          ? Paleta.sobreTerciarioOscuro
+          : Paleta.sobreTerciarioClaro,
+      tertiaryContainer: oscuro
+          ? Paleta.contenedorTerciarioOscuro
+          : Paleta.contenedorTerciarioClaro,
+      onTertiaryContainer: oscuro
+          ? Paleta.sobreContenedorTerciarioOscuro
+          : Paleta.sobreContenedorTerciarioClaro,
+    );
+  }
+
   if (oscuro) {
     return base.copyWith(
-      secondary: Paleta.secundarioOscuro,
-      onSecondary: Paleta.sobreSecundarioOscuro,
-      secondaryContainer: Paleta.contenedorSecundarioOscuro,
-      onSecondaryContainer: Paleta.sobreContenedorSecundarioOscuro,
-      tertiary: Paleta.terciarioOscuro,
-      onTertiary: Paleta.sobreTerciarioOscuro,
-      tertiaryContainer: Paleta.contenedorTerciarioOscuro,
-      onTertiaryContainer: Paleta.sobreContenedorTerciarioOscuro,
       surface: Paleta.oscuroSuperficie,
       surfaceContainerLowest: Paleta.oscuroSuperficieMin,
       surfaceContainerLow: Paleta.oscuroSuperficieBaja,
@@ -188,14 +218,6 @@ ColorScheme _esquema(Brightness brillo) {
   }
 
   return base.copyWith(
-    secondary: Paleta.secundarioClaro,
-    onSecondary: Paleta.sobreSecundarioClaro,
-    secondaryContainer: Paleta.contenedorSecundarioClaro,
-    onSecondaryContainer: Paleta.sobreContenedorSecundarioClaro,
-    tertiary: Paleta.terciarioClaro,
-    onTertiary: Paleta.sobreTerciarioClaro,
-    tertiaryContainer: Paleta.contenedorTerciarioClaro,
-    onTertiaryContainer: Paleta.sobreContenedorTerciarioClaro,
     surface: Paleta.claroSuperficie,
     surfaceContainerLowest: Paleta.claroSuperficieMin,
     surfaceContainerLow: Paleta.claroSuperficieBaja,
@@ -283,8 +305,8 @@ TextTheme _tipografia(TextTheme base) {
   );
 }
 
-ThemeData _tema(Brightness brillo) {
-  final scheme = _esquema(brillo);
+ThemeData _tema(Brightness brillo, AcentoTema acento) {
+  final scheme = _esquema(brillo, acento);
   final base = ThemeData(colorScheme: scheme, useMaterial3: true);
   final texto = _tipografia(base.textTheme);
 
@@ -377,6 +399,62 @@ ThemeData _tema(Brightness brillo) {
   );
 }
 
+/// Estado compartido del tema (modo y acento) con persistencia local.
+class ControladorTema extends ChangeNotifier {
+  ThemeMode _modo = ThemeMode.system;
+  AcentoTema _acento = AcentoTema.aurora;
+
+  ThemeMode get modo => _modo;
+  AcentoTema get acento => _acento;
+
+  Future<void> cargar() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final modoGuardado = prefs.getString(_kTemaModoKey);
+      final acentoGuardado = prefs.getString(_kTemaAcentoKey);
+      for (final m in ThemeMode.values) {
+        if (m.name == modoGuardado) {
+          _modo = m;
+          break;
+        }
+      }
+      for (final a in AcentoTema.values) {
+        if (a.name == acentoGuardado) {
+          _acento = a;
+          break;
+        }
+      }
+      notifyListeners();
+    } catch (e) {
+      debugPrint('No se pudo leer el tema guardado: $e');
+    }
+  }
+
+  Future<void> establecerModo(ThemeMode modo) async {
+    if (_modo == modo) return;
+    _modo = modo;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kTemaModoKey, modo.name);
+    } catch (e) {
+      debugPrint('No se pudo guardar el modo de tema: $e');
+    }
+  }
+
+  Future<void> establecerAcento(AcentoTema acento) async {
+    if (_acento == acento) return;
+    _acento = acento;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kTemaAcentoKey, acento.name);
+    } catch (e) {
+      debugPrint('No se pudo guardar el acento: $e');
+    }
+  }
+}
+
 /// Superficie de cristal esmerilado (blur + translúcido + borde de luz).
 class GlassBox extends StatelessWidget {
   const GlassBox({
@@ -440,6 +518,90 @@ class GlassBox extends StatelessWidget {
   }
 }
 
+/// Superficie común de las hojas modales (glass en iOS, tonal en Android).
+class _SuperficieHoja extends StatelessWidget {
+  const _SuperficieHoja({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final scheme = tema.colorScheme;
+    final oscuro = tema.brightness == Brightness.dark;
+    final ios = _ios(context);
+    final radio = BorderRadius.circular(Radios.xxl);
+
+    if (ios) {
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: radio,
+          boxShadow: [
+            BoxShadow(
+              color: _a(scheme.shadow, oscuro ? 0.45 : 0.14),
+              blurRadius: 28,
+              offset: const Offset(0, 12),
+            ),
+          ],
+        ),
+        child: GlassBox(
+          radius: Radios.xxl,
+          blur: Cristal.blurPanel,
+          child: Material(type: MaterialType.transparency, child: child),
+        ),
+      );
+    }
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: radio,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [scheme.surfaceContainerHigh, scheme.surfaceContainer],
+        ),
+        border: Border.all(
+          color: _a(scheme.outlineVariant, oscuro ? 0.45 : 0.65),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: _a(scheme.shadow, oscuro ? 0.45 : 0.16),
+            blurRadius: 28,
+            offset: const Offset(0, 12),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: radio,
+        child: Material(type: MaterialType.transparency, child: child),
+      ),
+    );
+  }
+}
+
+/// Asa superior de las hojas modales.
+class _AsaHoja extends StatelessWidget {
+  const _AsaHoja();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(
+        top: Espacios.sm,
+        bottom: Espacios.xs,
+      ),
+      child: Container(
+        width: 36,
+        height: 4,
+        decoration: BoxDecoration(
+          color: _a(Theme.of(context).colorScheme.onSurfaceVariant, 0.35),
+          borderRadius: BorderRadius.circular(Radios.pastilla),
+        ),
+      ),
+    );
+  }
+}
+
 /// Fondo con degradado y manchas de color (le da algo que "desenfocar" al glass).
 class _Fondo extends StatelessWidget {
   const _Fondo();
@@ -450,6 +612,12 @@ class _Fondo extends StatelessWidget {
     final oscuro = Theme.of(context).brightness == Brightness.dark;
     final ios = _ios(context);
     final intensidad = ios ? 0.42 : 0.16;
+    final fin = oscuro ? Paleta.fondoOscuroFin : Paleta.fondoClaroFin;
+    final inicio = Color.lerp(
+      fin,
+      scheme.primaryContainer,
+      oscuro ? 0.28 : 0.52,
+    )!;
 
     return Stack(
       fit: StackFit.expand,
@@ -459,9 +627,7 @@ class _Fondo extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: oscuro
-                  ? const [Paleta.fondoOscuroInicio, Paleta.fondoOscuroFin]
-                  : const [Paleta.fondoClaroInicio, Paleta.fondoClaroFin],
+              colors: [inicio, fin],
             ),
           ),
         ),
@@ -932,17 +1098,24 @@ List<Map<String, Object?>> _leerLoteMetadatos(Map<String, Object?> args) {
 // ======================= App =======================
 
 class MusicaApp extends StatelessWidget {
-  const MusicaApp({super.key});
+  const MusicaApp({super.key, required this.tema});
+
+  final ControladorTema tema;
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Play.py',
-      debugShowCheckedModeBanner: false,
-      themeMode: ThemeMode.system,
-      theme: _tema(Brightness.light),
-      darkTheme: _tema(Brightness.dark),
-      home: const PlayerPage(),
+    return AnimatedBuilder(
+      animation: tema,
+      builder: (context, _) => MaterialApp(
+        title: 'Play.py',
+        debugShowCheckedModeBanner: false,
+        themeMode: tema.modo,
+        theme: _tema(Brightness.light, tema.acento),
+        darkTheme: _tema(Brightness.dark, tema.acento),
+        themeAnimationDuration: Movimiento.media,
+        themeAnimationCurve: Movimiento.curva,
+        home: PlayerPage(tema: tema),
+      ),
     );
   }
 }
@@ -959,6 +1132,8 @@ const _kIndiceKey = 'rep_indice';
 const _kPosKey = 'rep_posicion_ms';
 const _kShuffleKey = 'rep_aleatorio';
 const _kLoopKey = 'rep_repetir';
+const _kTemaModoKey = 'tema_modo';
+const _kTemaAcentoKey = 'tema_acento';
 const _kCacheMetaArchivo = 'metadatos_cache_v1.json';
 
 const _kPortadaAsset = 'assets/cover_default.png';
@@ -992,7 +1167,9 @@ class _OpcionHoja {
 }
 
 class PlayerPage extends StatefulWidget {
-  const PlayerPage({super.key});
+  const PlayerPage({super.key, required this.tema});
+
+  final ControladorTema tema;
 
   @override
   State<PlayerPage> createState() => _PlayerPageState();
@@ -1685,7 +1862,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     String? titulo,
     required List<_OpcionHoja> opciones,
   }) {
-    final ios = _ios(context);
     final scheme = Theme.of(context).colorScheme;
     final oscuro = Theme.of(context).brightness == Brightness.dark;
 
@@ -1701,20 +1877,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         final lista = Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Padding(
-              padding: const EdgeInsets.only(
-                top: Espacios.sm,
-                bottom: Espacios.xs,
-              ),
-              child: Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: _a(scheme.onSurfaceVariant, 0.35),
-                  borderRadius: BorderRadius.circular(Radios.pastilla),
-                ),
-              ),
-            ),
+            const _AsaHoja(),
             if (titulo != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(
@@ -1808,56 +1971,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           ],
         );
 
-        final Widget hoja;
-        if (ios) {
-          hoja = DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(Radios.xxl),
-              boxShadow: [
-                BoxShadow(
-                  color: _a(scheme.shadow, oscuro ? 0.45 : 0.14),
-                  blurRadius: 28,
-                  offset: const Offset(0, 12),
-                ),
-              ],
-            ),
-            child: GlassBox(
-              radius: Radios.xxl,
-              blur: Cristal.blurPanel,
-              padding: const EdgeInsets.only(bottom: Espacios.xxs),
-              child: lista,
-            ),
-          );
-        } else {
-          hoja = DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(Radios.xxl),
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [scheme.surfaceContainerHigh, scheme.surfaceContainer],
-              ),
-              border: Border.all(
-                color: _a(scheme.outlineVariant, oscuro ? 0.45 : 0.65),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: _a(scheme.shadow, oscuro ? 0.45 : 0.16),
-                  blurRadius: 28,
-                  offset: const Offset(0, 12),
-                ),
-              ],
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(Radios.xxl),
-              child: Material(
-                type: MaterialType.transparency,
-                child: lista,
-              ),
-            ),
-          );
-        }
-
         return SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(
@@ -1866,8 +1979,299 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               Espacios.sm,
               Espacios.sm,
             ),
-            child: hoja,
+            child: _SuperficieHoja(child: lista),
           ),
+        );
+      },
+    );
+  }
+
+  // ---------- Hoja de tema y apariencia ----------
+  Future<void> _abrirTema() {
+    final scheme = Theme.of(context).colorScheme;
+    final oscuro = Theme.of(context).brightness == Brightness.dark;
+
+    return showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      barrierColor: _a(scheme.scrim, oscuro ? 0.55 : 0.28),
+      builder: (ctx) {
+        return AnimatedBuilder(
+          animation: widget.tema,
+          builder: (c, _) {
+            final tema = Theme.of(c);
+            final scheme = tema.colorScheme;
+            final texto = tema.textTheme;
+            final oscuro = tema.brightness == Brightness.dark;
+
+            Widget opcionModo({
+              required ThemeMode modo,
+              required String etiqueta,
+              required IconData material,
+              required IconData cupertino,
+            }) {
+              final activo = widget.tema.modo == modo;
+              return Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Semantics(
+                    button: true,
+                    selected: activo,
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(Radios.md),
+                        onTap: () => widget.tema.establecerModo(modo),
+                        child: AnimatedContainer(
+                          duration: Movimiento.media,
+                          curve: Movimiento.curva,
+                          padding: const EdgeInsets.symmetric(
+                            vertical: Espacios.sm,
+                          ),
+                          decoration: BoxDecoration(
+                            color: activo
+                                ? scheme.primaryContainer
+                                : _a(scheme.onSurface, oscuro ? 0.06 : 0.04),
+                            borderRadius: BorderRadius.circular(Radios.md),
+                            border: Border.all(
+                              color: activo
+                                  ? _a(scheme.primary, 0.45)
+                                  : _a(scheme.outlineVariant, 0.5),
+                            ),
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                _icono(c, material, cupertino),
+                                size: 22,
+                                color: activo
+                                    ? scheme.onPrimaryContainer
+                                    : scheme.onSurfaceVariant,
+                              ),
+                              const SizedBox(height: Espacios.xs),
+                              Text(
+                                etiqueta,
+                                style: texto.labelMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: activo
+                                      ? scheme.onPrimaryContainer
+                                      : scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }
+
+            Widget opcionAcento(AcentoTema acento) {
+              final activo = widget.tema.acento == acento;
+              final previa = _esquema(Brightness.light, acento);
+              return Expanded(
+                child: Semantics(
+                  button: true,
+                  selected: activo,
+                  label: 'Color ${acento.nombre}',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(Radios.md),
+                    onTap: () => widget.tema.establecerAcento(acento),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: Espacios.xs,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          AnimatedContainer(
+                            duration: Movimiento.media,
+                            curve: Movimiento.curva,
+                            width: 52,
+                            height: 52,
+                            padding: const EdgeInsets.all(3),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: activo
+                                    ? scheme.primary
+                                    : Colors.transparent,
+                                width: 2,
+                              ),
+                            ),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: [acento.semilla, previa.tertiary],
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: _a(acento.semilla, 0.35),
+                                    blurRadius: 10,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                ],
+                              ),
+                              child: activo
+                                  ? Icon(
+                                      Icons.check_rounded,
+                                      size: 22,
+                                      color: previa.onPrimary,
+                                    )
+                                  : null,
+                            ),
+                          ),
+                          const SizedBox(height: Espacios.xs),
+                          Text(
+                            acento.nombre,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: texto.labelSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: activo
+                                  ? scheme.onSurface
+                                  : scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }
+
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  Espacios.sm,
+                  0,
+                  Espacios.sm,
+                  Espacios.sm,
+                ),
+                child: _SuperficieHoja(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Center(child: _AsaHoja()),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          Espacios.lg,
+                          Espacios.xxs,
+                          Espacios.lg,
+                          Espacios.sm,
+                        ),
+                        child: Text(
+                          'Tema y apariencia',
+                          style: texto.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: Espacios.lg,
+                        ),
+                        child: Text(
+                          'Apariencia',
+                          style: texto.labelMedium?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: Espacios.xs),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: Espacios.sm,
+                        ),
+                        child: Row(
+                          children: [
+                            opcionModo(
+                              modo: ThemeMode.system,
+                              etiqueta: 'Sistema',
+                              material: Icons.brightness_auto_rounded,
+                              cupertino: CupertinoIcons.brightness,
+                            ),
+                            opcionModo(
+                              modo: ThemeMode.light,
+                              etiqueta: 'Claro',
+                              material: Icons.light_mode_rounded,
+                              cupertino: CupertinoIcons.sun_max,
+                            ),
+                            opcionModo(
+                              modo: ThemeMode.dark,
+                              etiqueta: 'Oscuro',
+                              material: Icons.dark_mode_rounded,
+                              cupertino: CupertinoIcons.moon,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: Espacios.lg),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: Espacios.lg,
+                        ),
+                        child: Text(
+                          'Color de acento',
+                          style: texto.labelMedium?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: Espacios.xs),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: Espacios.sm,
+                        ),
+                        child: Row(
+                          children: [
+                            for (final a in AcentoTema.values) opcionAcento(a),
+                          ],
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          Espacios.xs,
+                          Espacios.sm,
+                          Espacios.xs,
+                          0,
+                        ),
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: TextButton(
+                            onPressed: () => Navigator.pop(c),
+                            style: TextButton.styleFrom(
+                              minimumSize: const Size(0, 48),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(Radios.md),
+                              ),
+                              foregroundColor: scheme.primary,
+                              textStyle: texto.labelLarge?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            child: const Text('Listo'),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: Espacios.xs),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
         );
       },
     );
@@ -2285,6 +2689,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                 'Limpiar cola',
                 _limpiarCola,
               ),
+            _accion(
+              Icons.palette_outlined,
+              CupertinoIcons.paintbrush,
+              'Tema y apariencia',
+              _abrirTema,
+            ),
             const SizedBox(width: Espacios.sm),
           ],
         ),
