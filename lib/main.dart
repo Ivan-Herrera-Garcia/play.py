@@ -48,23 +48,326 @@ Color _a(Color c, double opacidad) =>
 IconData _icono(BuildContext c, IconData material, IconData cupertino) =>
     _ios(c) ? cupertino : material;
 
-ThemeData _tema(Brightness brillo) {
-  final scheme = ColorScheme.fromSeed(
-    seedColor: const Color(0xFF7C4DFF),
+// ======================= Sistema de diseño =======================
+//
+// Tokens centrales de Play.py. Los widgets deben consumir
+// `Theme.of(context).colorScheme`, `textTheme` y estas constantes en vez
+// de colores, radios o duraciones sueltas.
+
+/// Paleta base. Único lugar con colores crudos de marca.
+abstract final class Paleta {
+  static const semilla = Color(0xFF6C47FF);
+
+  // Fondo (degradado + manchas de aurora)
+  static const fondoClaroInicio = Color(0xFFF2ECFF);
+  static const fondoClaroFin = Color(0xFFFFFBFE);
+  static const fondoOscuroInicio = Color(0xFF1A1230);
+  static const fondoOscuroFin = Color(0xFF09070F);
+
+  // Superficies claras (porcelana lavanda)
+  static const claroSuperficie = Color(0xFFFCF9FF);
+  static const claroSuperficieMin = Color(0xFFFFFFFF);
+  static const claroSuperficieBaja = Color(0xFFF8F3FE);
+  static const claroSuperficieMedia = Color(0xFFF2ECFA);
+  static const claroSuperficieAlta = Color(0xFFECE4F7);
+  static const claroSuperficieMax = Color(0xFFE5DCF3);
+  static const claroTexto = Color(0xFF1B1725);
+  static const claroTextoSuave = Color(0xFF4A4459);
+  static const claroBorde = Color(0xFF7C7591);
+  static const claroBordeSuave = Color(0xFFCEC5E0);
+
+  // Superficies oscuras (tinta violácea)
+  static const oscuroSuperficie = Color(0xFF100E17);
+  static const oscuroSuperficieMin = Color(0xFF0A0810);
+  static const oscuroSuperficieBaja = Color(0xFF171420);
+  static const oscuroSuperficieMedia = Color(0xFF1C1827);
+  static const oscuroSuperficieAlta = Color(0xFF262132);
+  static const oscuroSuperficieMax = Color(0xFF312B3F);
+  static const oscuroTexto = Color(0xFFECE6F7);
+  static const oscuroTextoSuave = Color(0xFFB5ADC8);
+  static const oscuroBorde = Color(0xFF9189A6);
+  static const oscuroBordeSuave = Color(0xFF4A4359);
+
+  // Secundarios (violeta grisáceo)
+  static const secundarioClaro = Color(0xFF61548A);
+  static const sobreSecundarioClaro = Color(0xFFFFFFFF);
+  static const contenedorSecundarioClaro = Color(0xFFE7DEFF);
+  static const sobreContenedorSecundarioClaro = Color(0xFF1E1145);
+  static const secundarioOscuro = Color(0xFFCCC0F5);
+  static const sobreSecundarioOscuro = Color(0xFF322559);
+  static const contenedorSecundarioOscuro = Color(0xFF493C70);
+  static const sobreContenedorSecundarioOscuro = Color(0xFFE7DEFF);
+
+  // Terciarios (cian del icono de la app)
+  static const terciarioClaro = Color(0xFF006D93);
+  static const sobreTerciarioClaro = Color(0xFFFFFFFF);
+  static const contenedorTerciarioClaro = Color(0xFFC4E8FF);
+  static const sobreContenedorTerciarioClaro = Color(0xFF001E2C);
+  static const terciarioOscuro = Color(0xFF7FD0FF);
+  static const sobreTerciarioOscuro = Color(0xFF003549);
+  static const contenedorTerciarioOscuro = Color(0xFF004C68);
+  static const sobreContenedorTerciarioOscuro = Color(0xFFC4E8FF);
+}
+
+/// Escala de espaciado en múltiplos de 4.
+abstract final class Espacios {
+  static const xxs = 4.0;
+  static const xs = 8.0;
+  static const sm = 12.0;
+  static const md = 16.0;
+  static const lg = 20.0;
+  static const xl = 24.0;
+  static const xxl = 32.0;
+  static const xxxl = 40.0;
+}
+
+/// Radios consistentes para superficies, hojas y controles.
+abstract final class Radios {
+  static const sm = 12.0;
+  static const md = 16.0;
+  static const lg = 20.0;
+  static const xl = 24.0;
+  static const xxl = 28.0;
+  static const panel = 32.0;
+  static const pastilla = 999.0;
+}
+
+/// Duraciones y curvas compartidas por micro-interacciones.
+abstract final class Movimiento {
+  static const rapida = Duration(milliseconds: 140);
+  static const media = Duration(milliseconds: 240);
+  static const lenta = Duration(milliseconds: 420);
+  static const curva = Curves.easeOutCubic;
+}
+
+/// Valores del vidrio esmerilado del camino iOS.
+abstract final class Cristal {
+  static const radio = 24.0;
+  static const blur = 24.0;
+  static const bordeClaro = 0.78;
+  static const bordeOscuro = 0.20;
+  static const luzClaroInicio = 0.64;
+  static const luzClaroFin = 0.30;
+  static const luzOscuroInicio = 0.16;
+  static const luzOscuroFin = 0.05;
+}
+
+ColorScheme _esquema(Brightness brillo) {
+  final oscuro = brillo == Brightness.dark;
+  final base = ColorScheme.fromSeed(
+    seedColor: Paleta.semilla,
     brightness: brillo,
   );
-  return ThemeData(
-    colorScheme: scheme,
-    useMaterial3: true,
-    appBarTheme: const AppBarTheme(
+
+  if (oscuro) {
+    return base.copyWith(
+      secondary: Paleta.secundarioOscuro,
+      onSecondary: Paleta.sobreSecundarioOscuro,
+      secondaryContainer: Paleta.contenedorSecundarioOscuro,
+      onSecondaryContainer: Paleta.sobreContenedorSecundarioOscuro,
+      tertiary: Paleta.terciarioOscuro,
+      onTertiary: Paleta.sobreTerciarioOscuro,
+      tertiaryContainer: Paleta.contenedorTerciarioOscuro,
+      onTertiaryContainer: Paleta.sobreContenedorTerciarioOscuro,
+      surface: Paleta.oscuroSuperficie,
+      surfaceContainerLowest: Paleta.oscuroSuperficieMin,
+      surfaceContainerLow: Paleta.oscuroSuperficieBaja,
+      surfaceContainer: Paleta.oscuroSuperficieMedia,
+      surfaceContainerHigh: Paleta.oscuroSuperficieAlta,
+      surfaceContainerHighest: Paleta.oscuroSuperficieMax,
+      onSurface: Paleta.oscuroTexto,
+      onSurfaceVariant: Paleta.oscuroTextoSuave,
+      outline: Paleta.oscuroBorde,
+      outlineVariant: Paleta.oscuroBordeSuave,
+    );
+  }
+
+  return base.copyWith(
+    secondary: Paleta.secundarioClaro,
+    onSecondary: Paleta.sobreSecundarioClaro,
+    secondaryContainer: Paleta.contenedorSecundarioClaro,
+    onSecondaryContainer: Paleta.sobreContenedorSecundarioClaro,
+    tertiary: Paleta.terciarioClaro,
+    onTertiary: Paleta.sobreTerciarioClaro,
+    tertiaryContainer: Paleta.contenedorTerciarioClaro,
+    onTertiaryContainer: Paleta.sobreContenedorTerciarioClaro,
+    surface: Paleta.claroSuperficie,
+    surfaceContainerLowest: Paleta.claroSuperficieMin,
+    surfaceContainerLow: Paleta.claroSuperficieBaja,
+    surfaceContainer: Paleta.claroSuperficieMedia,
+    surfaceContainerHigh: Paleta.claroSuperficieAlta,
+    surfaceContainerHighest: Paleta.claroSuperficieMax,
+    onSurface: Paleta.claroTexto,
+    onSurfaceVariant: Paleta.claroTextoSuave,
+    outline: Paleta.claroBorde,
+    outlineVariant: Paleta.claroBordeSuave,
+  );
+}
+
+TextTheme _tipografia(TextTheme base) {
+  return base.copyWith(
+    displayLarge: base.displayLarge?.copyWith(
+      fontWeight: FontWeight.w800,
+      letterSpacing: -1.2,
+      height: 1.05,
+    ),
+    displayMedium: base.displayMedium?.copyWith(
+      fontWeight: FontWeight.w800,
+      letterSpacing: -1.0,
+      height: 1.08,
+    ),
+    displaySmall: base.displaySmall?.copyWith(
+      fontWeight: FontWeight.w800,
+      letterSpacing: -0.8,
+      height: 1.12,
+    ),
+    headlineLarge: base.headlineLarge?.copyWith(
+      fontWeight: FontWeight.w800,
+      letterSpacing: -0.8,
+      height: 1.15,
+    ),
+    headlineMedium: base.headlineMedium?.copyWith(
+      fontWeight: FontWeight.w800,
+      letterSpacing: -0.6,
+      height: 1.18,
+    ),
+    headlineSmall: base.headlineSmall?.copyWith(
+      fontWeight: FontWeight.w800,
+      letterSpacing: -0.4,
+      height: 1.2,
+    ),
+    titleLarge: base.titleLarge?.copyWith(
+      fontWeight: FontWeight.w700,
+      letterSpacing: -0.3,
+      height: 1.25,
+    ),
+    titleMedium: base.titleMedium?.copyWith(
+      fontWeight: FontWeight.w700,
+      letterSpacing: -0.1,
+      height: 1.3,
+    ),
+    titleSmall: base.titleSmall?.copyWith(
+      fontWeight: FontWeight.w600,
+      height: 1.3,
+    ),
+    bodyLarge: base.bodyLarge?.copyWith(
+      fontWeight: FontWeight.w400,
+      height: 1.45,
+    ),
+    bodyMedium: base.bodyMedium?.copyWith(
+      fontWeight: FontWeight.w400,
+      height: 1.45,
+    ),
+    bodySmall: base.bodySmall?.copyWith(
+      fontSize: 13,
+      fontWeight: FontWeight.w400,
+      height: 1.35,
+    ),
+    labelLarge: base.labelLarge?.copyWith(
+      fontWeight: FontWeight.w600,
+      letterSpacing: 0.1,
+    ),
+    labelMedium: base.labelMedium?.copyWith(
+      fontWeight: FontWeight.w600,
+      letterSpacing: 0.2,
+    ),
+    labelSmall: base.labelSmall?.copyWith(
+      fontWeight: FontWeight.w500,
+      letterSpacing: 0.2,
+    ),
+  );
+}
+
+ThemeData _tema(Brightness brillo) {
+  final scheme = _esquema(brillo);
+  final base = ThemeData(colorScheme: scheme, useMaterial3: true);
+  final texto = _tipografia(base.textTheme);
+
+  return base.copyWith(
+    textTheme: texto,
+    primaryTextTheme: _tipografia(base.primaryTextTheme),
+    scaffoldBackgroundColor: scheme.surface,
+    appBarTheme: AppBarTheme(
       backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
       scrolledUnderElevation: 0,
       centerTitle: false,
+      titleTextStyle: texto.headlineSmall?.copyWith(color: scheme.onSurface),
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      backgroundColor: scheme.inverseSurface,
+      contentTextStyle: texto.bodyMedium?.copyWith(
+        color: scheme.onInverseSurface,
+        fontWeight: FontWeight.w500,
+      ),
+      actionTextColor: scheme.inversePrimary,
+      elevation: 0,
+      insetPadding: const EdgeInsets.fromLTRB(
+        Espacios.md,
+        0,
+        Espacios.md,
+        Espacios.md,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(Radios.md),
+      ),
+    ),
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: Colors.transparent,
+      modalBackgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      modalElevation: 0,
+    ),
+    dividerTheme: DividerThemeData(
+      color: scheme.outlineVariant,
+      thickness: 1,
+      space: 1,
+    ),
+    progressIndicatorTheme: ProgressIndicatorThemeData(
+      color: scheme.primary,
+      linearTrackColor: _a(scheme.onSurface, 0.08),
+      circularTrackColor: _a(scheme.onSurface, 0.08),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(0, 52),
+        padding: const EdgeInsets.symmetric(
+          horizontal: Espacios.xl,
+          vertical: Espacios.md,
+        ),
+        shape: const StadiumBorder(),
+        textStyle: texto.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+      ),
+    ),
+    sliderTheme: SliderThemeData(
+      trackHeight: 4,
+      activeTrackColor: scheme.primary,
+      inactiveTrackColor: _a(scheme.onSurface, 0.12),
+      thumbColor: scheme.primary,
+      overlayColor: _a(scheme.primary, 0.12),
+      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+      overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
+      trackShape: const RoundedRectSliderTrackShape(),
+    ),
+    listTileTheme: ListTileThemeData(
+      titleTextStyle: texto.titleMedium,
+      subtitleTextStyle: texto.bodySmall?.copyWith(
+        color: scheme.onSurfaceVariant,
+      ),
+      iconColor: scheme.onSurfaceVariant,
+    ),
+    tooltipTheme: TooltipThemeData(
+      decoration: BoxDecoration(
+        color: scheme.inverseSurface,
+        borderRadius: BorderRadius.circular(Radios.sm),
+      ),
+      textStyle: texto.bodySmall?.copyWith(
+        color: scheme.onInverseSurface,
+        fontWeight: FontWeight.w600,
+      ),
+      waitDuration: const Duration(milliseconds: 500),
     ),
   );
 }
@@ -74,9 +377,9 @@ class GlassBox extends StatelessWidget {
   const GlassBox({
     super.key,
     required this.child,
-    this.radius = 24,
+    this.radius = Cristal.radio,
     this.padding,
-    this.blur = 24,
+    this.blur = Cristal.blur,
     this.tinte,
   });
 
@@ -100,14 +403,22 @@ class GlassBox extends StatelessWidget {
             ? LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [
-                  _a(Colors.white, dark ? 0.16 : 0.70),
-                  _a(Colors.white, dark ? 0.05 : 0.35),
-                ],
+                colors: dark
+                    ? [
+                        _a(Colors.white, Cristal.luzOscuroInicio),
+                        _a(Colors.white, Cristal.luzOscuroFin),
+                      ]
+                    : [
+                        _a(Colors.white, Cristal.luzClaroInicio),
+                        _a(Colors.white, Cristal.luzClaroFin),
+                      ],
               )
             : null,
         border: Border.all(
-          color: _a(Colors.white, dark ? 0.20 : 0.80),
+          color: _a(
+            Colors.white,
+            dark ? Cristal.bordeOscuro : Cristal.bordeClaro,
+          ),
           width: 0.8,
         ),
       ),
@@ -131,9 +442,9 @@ class _Fondo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final dark = Theme.of(context).brightness == Brightness.dark;
+    final oscuro = Theme.of(context).brightness == Brightness.dark;
     final ios = _ios(context);
-    final intensidad = ios ? 0.50 : 0.22;
+    final intensidad = ios ? 0.42 : 0.16;
 
     return Stack(
       fit: StackFit.expand,
@@ -143,26 +454,38 @@ class _Fondo extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: dark
-                  ? const [Color(0xFF1B1030), Color(0xFF0B0B14)]
-                  : const [Color(0xFFEDE7FF), Color(0xFFFDF7FF)],
+              colors: oscuro
+                  ? const [Paleta.fondoOscuroInicio, Paleta.fondoOscuroFin]
+                  : const [Paleta.fondoClaroInicio, Paleta.fondoClaroFin],
             ),
           ),
         ),
         Positioned(
-          top: -90,
-          left: -70,
-          child: _Mancha(color: scheme.primary, tam: 320, intensidad: intensidad),
+          top: -100,
+          left: -80,
+          child: _Mancha(
+            color: scheme.primary,
+            tam: 340,
+            intensidad: intensidad,
+          ),
         ),
         Positioned(
-          top: 280,
-          right: -110,
-          child: _Mancha(color: scheme.tertiary, tam: 300, intensidad: intensidad),
+          top: 300,
+          right: -120,
+          child: _Mancha(
+            color: scheme.tertiary,
+            tam: 320,
+            intensidad: intensidad * 0.9,
+          ),
         ),
         Positioned(
-          bottom: -70,
-          left: -50,
-          child: _Mancha(color: scheme.secondary, tam: 280, intensidad: intensidad),
+          bottom: -90,
+          left: -60,
+          child: _Mancha(
+            color: scheme.secondary,
+            tam: 300,
+            intensidad: intensidad * 0.8,
+          ),
         ),
       ],
     );
