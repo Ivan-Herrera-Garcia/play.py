@@ -2,6 +2,7 @@ package lab.playpy.poc;
 
 import android.app.Activity;
 import android.content.ComponentName;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Typeface;
@@ -15,6 +16,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
 import android.util.Log;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Button;
@@ -36,6 +38,9 @@ public class MainActivity extends Activity {
     private static final String TAG = "PlayPyLab";
     private static final String DEFAULT_PACKAGE = "com.example.musica_app";
     private static final String SERVICE_CLASS = "com.ryanheise.audioservice.AudioService";
+    private static final String RECEIVER_CLASS = "com.ryanheise.audioservice.MediaButtonReceiver";
+    private static final String ACTION_NOTIFICATION_DELETE =
+            "com.ryanheise.audioservice.intent.action.ACTION_NOTIFICATION_DELETE";
 
     private EditText etPackage;
     private TextView tvEstado;
@@ -93,7 +98,8 @@ public class MainActivity extends Activity {
             });
         }
         refreshEstado();
-        log("PoC listo. Paquete por defecto: " + DEFAULT_PACKAGE);
+        log("PoC listo. Paquete por defecto: " + DEFAULT_PACKAGE
+                + " (uid " + android.os.Process.myUid() + ")");
     }
 
     @Override
@@ -164,6 +170,22 @@ public class MainActivity extends Activity {
             }
         }));
         root.addView(fila2);
+
+        LinearLayout fila3 = new LinearLayout(this);
+        fila3.setOrientation(LinearLayout.HORIZONTAL);
+        fila3.addView(boton("Broadcast boton", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                enviarBroadcastBoton();
+            }
+        }));
+        fila3.addView(boton("Broadcast notif", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                enviarBroadcastNotif();
+            }
+        }));
+        root.addView(fila3);
 
         tvEstado = new TextView(this);
         tvEstado.setTextSize(14);
@@ -427,6 +449,47 @@ public class MainActivity extends Activity {
             log("Error en " + accion + ": " + e);
             estadoConexion = "Error: " + e.getMessage();
             refreshEstado();
+        }
+    }
+
+    private void enviarBroadcastBoton() {
+        String pkg = etPackage.getText().toString().trim();
+        if (pkg.isEmpty()) {
+            log("Paquete vacio");
+            return;
+        }
+        try {
+            ComponentName component = new ComponentName(pkg, RECEIVER_CLASS);
+            Intent intent = new Intent(Intent.ACTION_MEDIA_BUTTON);
+            intent.setComponent(component);
+            intent.putExtra(Intent.EXTRA_KEY_EVENT,
+                    new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE));
+            log("Broadcast MEDIA_BUTTON(PAUSE) -> " + component.flattenToShortString()
+                    + " (uid " + android.os.Process.myUid() + ")");
+            sendBroadcast(intent);
+            log("sendBroadcast(MEDIA_BUTTON) ejecutado (entrega asincrona)");
+        } catch (RuntimeException e) {
+            log("Error en broadcast de boton: " + e);
+        }
+    }
+
+    private void enviarBroadcastNotif() {
+        String pkg = etPackage.getText().toString().trim();
+        if (pkg.isEmpty()) {
+            log("Paquete vacio");
+            return;
+        }
+        try {
+            ComponentName component = new ComponentName(pkg, RECEIVER_CLASS);
+            Intent intent = new Intent(ACTION_NOTIFICATION_DELETE);
+            intent.setComponent(component);
+            log("Broadcast ACTION_NOTIFICATION_DELETE -> "
+                    + component.flattenToShortString()
+                    + " (uid " + android.os.Process.myUid() + ")");
+            sendBroadcast(intent);
+            log("sendBroadcast(ACTION_NOTIFICATION_DELETE) ejecutado (entrega asincrona)");
+        } catch (RuntimeException e) {
+            log("Error en broadcast de notificacion: " + e);
         }
     }
 

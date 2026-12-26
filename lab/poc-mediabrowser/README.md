@@ -21,7 +21,8 @@ enviar controles de transporte.
   `android.media.browse.MediaBrowserService`, `allowBackup="false"` y launcher exportado.
 - `app/src/main/java/lab/playpy/poc/MainActivity.java`: interfaz programática (sin layout XML):
   campo de paquete (por defecto `com.example.musica_app`), botones Conectar / Desconectar /
-  Anterior / Play / Pausa / Siguiente, estado y log en pantalla.
+  Anterior / Play / Pausa / Siguiente y Broadcast boton / Broadcast notif (Lab 1c, envían
+  broadcasts explícitos al `MediaButtonReceiver`), estado y log en pantalla.
 - `app/src/main/res/values/strings.xml`: `app_name`.
 
 Tag de logcat: `PlayPyLab`.
@@ -81,7 +82,12 @@ Tag de logcat: `PlayPyLab`.
    - `PlaybackState -> Estado: ...`
 4. Pulsa **Play**, **Pausa**, **Siguiente** o **Anterior** para enviar `TransportControls`.
    El estado observado debe cambiar (por ejemplo `PAUSED` / `PLAYING`).
-5. **Desconectar** quita el callback y cierra el `MediaBrowser`. `onDestroy` también desconecta.
+5. **Broadcast boton** / **Broadcast notif** (Lab 1c) envían desde el UID del PoC un
+   broadcast explícito a `com.ryanheise.audioservice.MediaButtonReceiver`:
+   `android.intent.action.MEDIA_BUTTON` con `KeyEvent(KEYCODE_MEDIA_PAUSE)` y
+   `com.ryanheise.audioservice.intent.action.ACTION_NOTIFICATION_DELETE`. El log muestra
+   `Broadcast ... (uid N)` y `sendBroadcast(...) ejecutado (entrega asincrona)`.
+6. **Desconectar** quita el callback y cierra el `MediaBrowser`. `onDestroy` también desconecta.
 
 ## Resultado esperado antes y después de `exported="false"`
 
@@ -126,6 +132,24 @@ al pulsar **Conectar** en el PoC se observó:
 > Si alguna vez necesitas reproducir el comportamiento anterior para una prueba,
 > hazlo en una rama/copia temporal con `exported="true"` y revierte después. El estado
 > actual del repo es `exported="false"` de forma intencional.
+
+### Lab 1c — `MediaButtonReceiver` no exportado (Fase 3.6)
+
+- **Línea base (`exported="true"` temporal en el receiver):** con Play.py reproduciendo
+  una pista y el PoC abierto, **Broadcast boton** (KeyEvent PAUSE) pausa la reproducción
+  (`PlaybackState` → `PAUSED`) y **Broadcast notif** llega al receiver.
+- **Estado actual (`exported="false"` en el receiver):** los mismos botones no cambian
+  la reproducción ni la notificación; `adb shell dumpsys activity broadcasts history`
+  muestra el broadcast `SKIPPED ... exported=false` o
+  `Permission Denial: ... is not exported from uid <uid del PoC>`. El log del PoC sí
+  registra el envío y su UID.
+- Pasos completos y regresión: `lab/README.md` (Lab 1c).
+- **Replicación (2026-12-26, emulador API 35):** con `exported="true"` temporal,
+  **Broadcast boton** pausó (`PLAYING` → `PAUSED`) y **Broadcast notif** detuvo/dejó sin
+  notificación; con el estado actual (`exported="false"`), ambos quedan
+  `SKIPPED ... exported=false` / `Permission Denial ... is not exported from uid 10210`
+  sin efecto. Evidencia `lab/out/evidence/lab1c-*`; pendiente audífonos/Bluetooth reales
+  y `deleteIntent` desde la UI.
 
 ## Otras causas de fallo esperadas
 

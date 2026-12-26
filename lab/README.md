@@ -189,10 +189,12 @@ controles legítimos siguen funcionando.
   `exported="false"` se cierra el vector de broadcasts explícitos de terceros (botones
   multimedia a ciegas y cierre de notificación). El sistema y el `PendingIntent` de la
   notificación pueden seguir entregándole eventos (identidad de la app).
-- **Pendiente de la replicación formal:** probar con el PoC extendido (UID de app de
-  terceros) enviando el broadcast, el descarte de notificación (`deleteIntent`) y
-  audífonos/Bluetooth en un dispositivo físico. En emulador, los botones del sistema
-  van por `MediaSessionManager` y no usan el receiver.
+- **Estado (replicación en emulador, 2026-12-26):** hecha con el PoC extendido
+  (`lab.playpy.poc`, UID 10209) y build debug propia; ver evidencia `lab1c-*` en
+  `lab/out/evidence/` y resultados en `lab/HALLAZGOS-Y-REPLICACION.md` §3.1.
+  **Pendiente:** descarte de notificación desde la UI del sistema (`deleteIntent`) y
+  audífonos/Bluetooth en dispositivo físico. En emulador, los botones del sistema van
+  por `MediaSessionManager` y no usan el receiver.
 
 Pasos (build debug propia en emulador/dispositivo propio):
 
@@ -206,9 +208,10 @@ Pasos (build debug propia en emulador/dispositivo propio):
    ```
 
    Esperado: `android:exported=false`.
-3. Intenta un broadcast explícito al receiver desde el shell (UID 2000) o desde una app
-   externa propia (p. ej. un botón nuevo en `lab.playpy.poc` que llame `sendBroadcast`
-   al componente `com.example.musica_app/com.ryanheise.audioservice.MediaButtonReceiver`):
+3. Intenta un broadcast explícito al receiver desde el shell (UID 2000) o desde el PoC
+   extendido (`lab.playpy.poc`, botones **Broadcast boton** / **Broadcast notif**, que
+   llaman `sendBroadcast` al componente
+   `com.example.musica_app/com.ryanheise.audioservice.MediaButtonReceiver`):
 
    ```powershell
    & adb -s <serial> shell am broadcast -n com.example.musica_app/com.ryanheise.audioservice.MediaButtonReceiver -a android.intent.action.MEDIA_BUTTON
@@ -231,10 +234,17 @@ Pasos (build debug propia en emulador/dispositivo propio):
 antes/después de las teclas/acción de notificación y nota de la prueba con
 audífonos/Bluetooth reales.
 
-**Nota:** validación preliminar del 2026-12-26 en emulador API 35: el broadcast quedó
-`SKIPPED ... exported=false` / `Permission Denial ... is not exported from uid 10210`
-y teclas, `cmd media_session dispatch` y acción Pausa de la notificación siguieron
-funcionando; detalle en `lab/HALLAZGOS-Y-REPLICACION.md` §3.1.
+**Resultado (2026-12-26, emulador API 35):** con línea base temporal `exported="true"`,
+el PoC (UID 10209) pausó la reproducción con **Broadcast boton** (`PLAYING` → `PAUSED`)
+y la detuvo/dejó sin notificación con **Broadcast notif** (`NONE`). Con el manifest
+actual (`exported="false"`), ambos broadcasts quedan
+`SKIPPED ... exported=false` / `Permission Denial ... is not exported from uid 10210`;
+la reproducción sigue `PLAYING` y la notificación presente. Regresión OK: teclas
+`KEYCODE_MEDIA_PAUSE`/`PLAY`, `cmd media_session dispatch pause|play`, acciones
+Pausa/Play de la notificación y Lab 1b (`onConnectionFailed`). Evidencia:
+`lab/out/evidence/lab1c-01-baseline-manifest-y-broadcast.txt`,
+`lab1c-02-hardened-broadcast-bloqueado.txt`, `lab1c-03-regresion-controles.txt`.
+Detalle en `lab/HALLAZGOS-Y-REPLICACION.md` §3.1.
 
 ---
 

@@ -34,11 +34,13 @@ Plan de trabajo posterior a la ejecución y documentación de los Labs 1–4
   `READ_MEDIA_AUDIO`, con respaldo a `_seleccionarArchivos()`. Validado en emulador
   API 35 (carpeta local con 2 MP3: cola, caché, reproducción y restauración OK).
 - Estado tras Fase 3.6 (2026-12-26): `MediaButtonReceiver` pasa a
-  `android:exported="false"` (Lab 1c). Validación preliminar en emulador API 35:
-  broadcasts explícitos rechazados (`exported=false` / `not exported`); teclas del
-  sistema, `cmd media_session dispatch` y acción Pausa de la notificación sin
-  regresión. Replicación formal del Lab 1c y prueba con audífonos/Bluetooth reales
-  pendientes.
+  `android:exported="false"` (Lab 1c). Emulador API 35 con PoC extendido (UID 10209):
+  línea base temporal `exported="true"` pausaba la reproducción (`MEDIA_BUTTON(PAUSE)`)
+  y detenía/eliminaba notificación (`ACTION_NOTIFICATION_DELETE`); con `exported="false"`
+  ambos broadcasts quedan `SKIPPED ... exported=false` / `Permission Denial ... not
+  exported`, reproducción y notificación intactas. Regresión OK (teclas, `cmd
+  media_session dispatch`, acciones Pausa/Play de notificación, Lab 1b). Pendiente:
+  `deleteIntent` desde UI y audífonos/Bluetooth en dispositivo físico.
 
 ---
 
@@ -328,13 +330,20 @@ Criterios:
 - **Evidencia:** `lab/out/evidence/lab1b-01-poc-rechazo.png`, `lab1b-02-logcat-poc.txt`,
   `lab1b-03-regresion-controles.txt`, `lab1b-04-app-controles.png`,
   `lab1b-05-manifest-merged.txt`; nota en `lab/HALLAZGOS-Y-REPLICACION.md` §3.1.
-- **Fase 3.6 — Lab 1c (2026-12-26, preliminar):** `MediaButtonReceiver` a
-  `exported="false"`. En emulador API 35, broadcasts explícitos desde shell
-  (`ACTION_MEDIA_BUTTON` y `ACTION_NOTIFICATION_DELETE`) quedan
-  `SKIPPED ... exported=false` / `Permission Denial: ... is not exported from uid 10210`;
-  teclas del sistema, `cmd media_session dispatch pause|play` y la acción Pausa de la
-  notificación sin regresión. Replicación formal (PoC propio, `deleteIntent`,
-  audífonos/Bluetooth reales) pendiente; pasos en `lab/README.md` (Lab 1c).
+- **Fase 3.6 — Lab 1c (2026-12-26, emulador):** `MediaButtonReceiver` a
+  `exported="false"`. Replicado en emulador API 35 con PoC extendido (UID 10209):
+  - Línea base temporal `exported="true"`: `MEDIA_BUTTON(PAUSE)` desde el PoC cambió
+    `PLAYING` → `PAUSED` (18:46:27.656) y `ACTION_NOTIFICATION_DELETE` dejó la sesión
+    `NONE` sin notificación (18:46:57).
+  - Estado actual: ambos broadcasts quedan `SKIPPED terminal ... exported=false` /
+    `Permission Denial: ... is not exported from uid 10210`; reproducción `PLAYING` y
+    notificación presente (también rechazado desde shell UID 2000).
+  - Regresión: `KEYCODE_MEDIA_PAUSE`/`PLAY`, `cmd media_session dispatch pause|play`,
+    acciones Pausa/Play de la notificación y Lab 1b (`onConnectionFailed`) OK.
+  - Evidencia: `lab/out/evidence/lab1c-01-baseline-manifest-y-broadcast.txt`,
+    `lab1c-02-hardened-broadcast-bloqueado.txt`, `lab1c-03-regresion-controles.txt`.
+  - Pendiente: descarte de notificación desde la UI (`deleteIntent`) y audífonos/Bluetooth
+    en dispositivo físico. Pasos en `lab/README.md` (Lab 1c).
 - **Si se requiere Android Auto/asistentes en el futuro:** reabrir el export con
   permisos/firma o un servicio separado y repetir Lab 1/1b; si se revierte el
   endurecimiento del `MediaButtonReceiver`, repetir Lab 1c.
@@ -480,7 +489,7 @@ Criterios:
 | Smoke funcional | Instalar debug en emulador propio; seleccionar archivos y carpeta; reproducir/pausar; reabrir | Flujos OK; cola y estado persisten |
 | Labs 1–4 | `lab/scripts/preflight.ps1`, `inject-queue.ps1`, `inspect-playpy.ps1`, PoC, `make-big-cover.ps1`/fallback | Resultados equivalentes a la línea base documentada |
 | Lab 1b (hecho en Fase 3.1) | PoC contra `AudioService` con `exported="false"` | Conexión rechazada (`onConnectionFailed`) y sin regresión de reproducción, notificación ni controles |
-| Lab 1c (preliminar, Fase 3.6) | `am broadcast` explícito al `MediaButtonReceiver` (no exportado) + regresión de controles | Broadcast `SKIPPED ... exported=false` / `not exported`; reproducción, notificación y controles OK |
+| Lab 1c (emulador, Fase 3.6) | PoC extendido (UID 10209) con línea base temporal `exported="true"` y estado actual `exported="false"` + regresión | Baseline: pausa con `MEDIA_BUTTON` y `NONE`/sin notificación con `ACTION_NOTIFICATION_DELETE`; actual: `SKIPPED ... exported=false` / `not exported`, reproducción y notificación intactas; controles y Lab 1b OK |
 | Lab 3 (tras §6.2) | `inspect-playpy.ps1` con portada gigante | PSS/RSS acotados frente a línea base del mismo build (OK: Native Heap/Ashmem vuelven a niveles de línea base) |
 | Estado git | `git status --short` y `git diff` | Solo archivos previstos; `lab/out` ignorado; sin secretos |
 
