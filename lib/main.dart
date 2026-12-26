@@ -347,6 +347,9 @@ class MusicaApp extends StatelessWidget {
 
 const _extensiones = {'.mp3', '.m4a', '.aac', '.flac', '.wav', '.ogg', '.opus'};
 
+// Canal nativo de Android para elegir carpeta con SAF y resolver su ruta local.
+const _kDirChannel = MethodChannel('musica_app/dir');
+
 // Persistencia
 const _kRutasKey = 'cola_rutas_audio';
 const _kTituloKey = 'titulo_biblioteca_audio';
@@ -887,29 +890,41 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   Future<void> _elegirCarpetaInteligente() async {
-    // En Android, file_picker 13 usa SAF y entrega un tree URI `content://`;
-    // dart:io no puede listarlo y el paquete no expone lectura del árbol, así
-    // que se va directo a la selección de pistas en vez de abrir un selector
-    // de carpeta que no se podría escanear. La lectura SAF completa queda como
-    // mejora futura (requiere canal nativo y copiar o adaptar las rutas).
-    if (Platform.isAndroid) {
-      _aviso(
-        'En Android elige las pistas de la carpeta; el escaneo directo de carpetas no está disponible.',
-      );
-      await _seleccionarArchivos();
-      return;
-    }
-
     if (!await _pedirPermiso()) return;
 
     setState(() => _cargando = true);
     try {
-      // pickDirectory() reemplaza a getDirectoryPath() (deprecado en
-      // file_picker 13). En iOS/macOS devuelve un Uri de archivo (`file://`).
-      final uri = await FilePicker.pickDirectory();
-      if (uri == null || !mounted) return;
+      String? ruta;
+      var noResoluble = false;
 
-      final ruta = uri.scheme == 'file' ? uri.toFilePath() : null;
+      if (Platform.isAndroid) {
+        // El selector SAF del canal nativo devuelve una carpeta del proveedor
+        // de almacenamiento externo; se resuelve a ruta local y se escanea
+        // con dart:io usando READ_MEDIA_AUDIO. Si el proveedor no se puede
+        // resolver (nube, volumen no soportado) o el listado falla, se cae a
+        // la selección múltiple de pistas.
+        try {
+          ruta = await _kDirChannel.invokeMethod<String>('elegirDirectorio');
+        } on PlatformException catch (e) {
+          if (e.code == 'busy') {
+            if (mounted) setState(() => _cargando = false);
+            return;
+          }
+          debugPrint('Selector de carpeta Android: ${e.code} ${e.message}');
+          noResoluble = true;
+        } on MissingPluginException {
+          noResoluble = true;
+        }
+        if (!mounted) return;
+        if (ruta == null && !noResoluble) return; // canceló el selector
+      } else {
+        // pickDirectory() reemplaza a getDirectoryPath() (deprecado en
+        // file_picker 13). En iOS/macOS devuelve un Uri de archivo (`file://`).
+        final uri = await FilePicker.pickDirectory();
+        if (uri == null || !mounted) return;
+        ruta = uri.scheme == 'file' ? uri.toFilePath() : null;
+      }
+
       if (ruta != null) {
         final dir = Directory(ruta);
         if (dir.existsSync()) {

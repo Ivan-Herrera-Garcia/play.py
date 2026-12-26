@@ -24,11 +24,14 @@ Plan de trabajo posterior a la ejecución y documentación de los Labs 1–4
   6000×6000 completo (no de `Image.file`/`cacheWidth`). §6.2 completado; quedan §6.3
   (keystore antes de distribuir) y §6.5 (deuda técnica).
 - Estado tras Fase 3.5 (2026-12-26): §6.5 verificado sin advertencia de KGP en
-  `flutter build apk --debug`. `_elegirCarpetaInteligente` migrada de
-  `getDirectoryPath()` a `pickDirectory()`: en Android (tree URI SAF `content://`) va
-  directo a `_seleccionarArchivos()` con aviso; en iOS usa `uri.toFilePath()` y
-  conserva escaneo + respaldo. Lectura SAF completa queda como mejora futura
-  condicionada. Validación iOS: solo revisión estática (sin macOS/Xcode).
+  `flutter build apk --debug`. Validación iOS: solo revisión estática (sin
+  macOS/Xcode). `_elegirCarpetaInteligente` ya no usa `getDirectoryPath()`
+  (deprecado): en iOS usa `pickDirectory()` → `file://` y conserva escaneo +
+  respaldo; en Android se sustituyó el tree URI SAF por el canal nativo
+  `musica_app/dir` (`MainActivity.kt`) que abre `ACTION_OPEN_DOCUMENT_TREE`, resuelve
+  la carpeta a ruta local y escanea con `Directory.list(recursive)` +
+  `READ_MEDIA_AUDIO`, con respaldo a `_seleccionarArchivos()`. Validado en emulador
+  API 35 (carpeta local con 2 MP3: cola, caché, reproducción y restauración OK).
 
 ---
 
@@ -428,15 +431,20 @@ Criterios:
 - Seguimiento de plugins que aún aplican KGP (`audio_session`, `android_file_picker`; `jni`/`jni_flutter` no aplican KGP y `flutter_plugin_android_lifecycle` ya no est̟a en el grafo): cuando publiquen versiones compatibles con
   Kotlin integrado, activar `android.builtInKotlin=true` y eliminar el workaround de
   `:audio_session`; validar con el mismo pipeline.
-- Migrar `_elegirCarpetaInteligente` de `getDirectoryPath()` (deprecado) a
-  `pickDirectory()` + lectura SAF: **migración a `pickDirectory()` hecha (2026-12-26).**
-  En iOS devuelve `file://` y se conserva `Directory.list(recursive)` con respaldo a
-  `_seleccionarArchivos()`; en Android devuelve un tree URI SAF (`content://`) que
-  `dart:io` no puede listar y `android_file_picker` no expone lectura del árbol, así
-  que el flujo va directo a `_seleccionarArchivos()` con aviso. **Lectura SAF
-  completa pendiente/condicionada** (canal nativo con `DocumentsContract` + copiar los
-  audios a almacenamiento de la app o adaptar `_Pista` a content URIs); validar en
-  emulador y actualizar la documentación si se implementa.
+- Migrar `_elegirCarpetaInteligente` de `getDirectoryPath()` (deprecado) y recuperar
+  el escaneo de carpetas en Android: **hecho (2026-12-26).** En iOS se usa
+  `FilePicker.pickDirectory()` (`file://`) y se conserva `Directory.list(recursive)`
+  con respaldo a `_seleccionarArchivos()`. En Android el canal nativo `musica_app/dir`
+  (`MainActivity.kt`) abre `ACTION_OPEN_DOCUMENT_TREE` y resuelve el tree URI del
+  proveedor de almacenamiento externo a ruta local (volumen primario y, en API 30+,
+  volúmenes extraíbles); el escaneo usa `Directory.list(recursive)` con
+  `READ_MEDIA_AUDIO`. Si el proveedor no es local (nube), la ruta no se resuelve o el
+  listado falla, se avisa y cae a `_seleccionarArchivos()`. **No se implementó**
+  lectura SAF del árbol (se evaluó: implicaría canal `DocumentsContract` + copiar
+  audios o adaptar `_Pista` a content URIs; pospuesto por duplicación de
+  almacenamiento y alcance). Validado en emulador API 35 con `/sdcard/PlayPyTest`:
+  cola de 2 MP3, caché `_v1`, reproducción y restauración tras cierre forzado.
+  Pendiente de probar: volumen extraíble (SD) y proveedores no locales.
 - Fijar/automatizar versión de Flutter (3.50.4) y SDK Platform 37 para desarrollo y
   CI; documentar en README/AGENTS o en un archivo de toolchain.
 
@@ -503,9 +511,9 @@ Criterios:
 4. **Fase 3:** commits/PRs separados: §6.1 servicio exportado **hecho** (`2b1eb0b`),
    §6.4 scripts **hecho** (`1d6ea57`), §6.2 portada/memoria **hecho** (perfilado +
    `artDownscaleWidth/Height = 512`), §6.5 deuda técnica **parcial** (KGP verificado
-   sin advertencia; `_elegirCarpetaInteligente` migrada a `pickDirectory()`; lectura
-   SAF completa futuro condicionado), §6.3 firma release cuando se decida keystore
-   antes de distribuir.
+   sin advertencia; escaneo de carpetas Android restaurado con canal nativo y
+   `pickDirectory()` en iOS; lectura SAF completa pospuesta), §6.3 firma release
+   cuando se decida keystore antes de distribuir.
 
 No hacer commit, push ni cambios fuera del alcance sin autorización explícita.
 

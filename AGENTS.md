@@ -24,7 +24,7 @@
 ### Flujo híbrido de selección
 
 - El flujo de selección de música (`_elegirCarpetaInteligente` + `_seleccionarArchivos`) debe funcionar en **Android e iOS**.
-- En Android, `file_picker 13` usa SAF y `pickDirectory()` devuelve un tree URI `content://` que `dart:io` no puede listar; como el paquete no expone lectura del árbol, `_elegirCarpetaInteligente` avisa y abre directo `_seleccionarArchivos()` (selección múltiple). La lectura SAF completa (canal nativo `DocumentsContract` + copiar a almacenamiento de la app o adaptar `_Pista` a content URIs) queda como mejora futura condicionada.
+- En Android, `_elegirCarpetaInteligente` llama al canal nativo `musica_app/dir` (`MainActivity.kt`, `elegirDirectorio`), que abre `ACTION_OPEN_DOCUMENT_TREE` y mapea el tree URI SAF a una ruta local (volumen primario y, en API 30+, volúmenes extraíbles); luego escanea con `Directory.list(recursive)` usando `READ_MEDIA_AUDIO`. Si el proveedor no es local (nube), no se puede resolver la ruta o el listado falla, se avisa y cae a `_seleccionarArchivos()`. No se lee el árbol por SAF ni se copian archivos.
 - En iOS, `pickDirectory()` devuelve un `file://`; se intenta escanear con `Directory.list(recursive)` y, si el sandbox/security-scope lo impide, cae a `_seleccionarArchivos()`. La selección múltiple es el respaldo en todas las plataformas.
 - La validación del flujo debe hacerse en ambas plataformas cuando se tenga acceso a un simulador/emulador iOS.
 
@@ -38,7 +38,7 @@
 
 ## Configuración nativa que no debes romper
 
-- `android/.../MainActivity.kt` debe seguir heredando de `AudioServiceActivity` (`com.ryanheise.audioservice`), y `AndroidManifest.xml` conserva permisos (`READ_MEDIA_AUDIO`, `READ_EXTERNAL_STORAGE` maxSdk 32, `WAKE_LOCK`, `FOREGROUND_SERVICE*`) y servicio/receiver de `audio_service`.
+- `android/.../MainActivity.kt` debe seguir heredando de `AudioServiceActivity` (`com.ryanheise.audioservice`), y `AndroidManifest.xml` conserva permisos (`READ_MEDIA_AUDIO`, `READ_EXTERNAL_STORAGE` maxSdk 32, `WAKE_LOCK`, `FOREGROUND_SERVICE*`) y servicio/receiver de `audio_service`. `MainActivity.kt` también registra el `MethodChannel` `musica_app/dir` (`elegirDirectorio`) para el selector de carpeta SAF; mantén `super.configureFlutterEngine(...)` y el reenvío de `onActivityResult` a `super` para los demás request codes.
 - `ios/Runner/Info.plist` requiere `UIBackgroundModes` con `audio`.
 - `main()` inicializa `AudioSession` y `JustAudioBackground.init(...)` antes de `runApp`; el canal de notificación Android es `com.ivan.musica.channel.audio`.
 
