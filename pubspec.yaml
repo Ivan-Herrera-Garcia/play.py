@@ -32,10 +32,18 @@ flutter:
 
   assets:
     - assets/cover_default.png
+    - assets/app_icon.png
+    - assets/app_icon_background.png
+    - assets/app_icon_foreground.png
+    - assets/app_icon_monochrome.png
 
 flutter_launcher_icons:
   android: true
   ios: true
-  image_path: "assets/cover_default.png"
-  adaptive_icon_background: "#1A1226"
-  adaptive_icon_foreground: "assets/cover_default.png"
+  image_path: "assets/app_icon.png"
+  adaptive_icon_background: "assets/app_icon_background.png"
+  adaptive_icon_foreground: "assets/app_icon_foreground.png"
+  adaptive_icon_foreground_inset: 0
+  adaptive_icon_monochrome: "assets/app_icon_monochrome.png"
+  remove_alpha_ios: true
+  background_color_ios: "#0B0916"

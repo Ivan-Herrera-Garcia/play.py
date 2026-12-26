@@ -11,7 +11,7 @@
 - Dependencias: `flutter pub get`
 - Verificación única disponible: `flutter analyze` (usa `flutter_lints`; `analysis_options.yaml` excluye `build/` y las carpetas de plataforma). **No hay carpeta `test/`**; no inventes `flutter test`.
 - Ejecutar: `flutter run` · APK: `flutter build apk --release` · iOS: `flutter build ipa --release`
-- Iconos de app: `dart run flutter_launcher_icons` (lee `flutter_launcher_icons` de `pubspec.yaml` y usa `assets/cover_default.png`).
+- Iconos de app: `dart run flutter_launcher_icons` (lee `flutter_launcher_icons` de `pubspec.yaml`; fuentes en `assets/app_icon*.png`: icono completo, fondo, foreground transparente y monocromo; `assets/cover_default.png` es solo portada por defecto).
 - Python (desde `python_scripts/`): `python -m pip install -r requirements.py` y luego `python music.py "<url>" --out ./mp3 --max-items 20`. El archivo de dependencias se llama **`requirements.py`**, no `requirements.txt` (el `README.md` raíz está desactualizado en ese detalle). Requiere `ffmpeg` y (recomendado) `deno` en el `PATH`. `state.json`, `queue.json` y `./audio_mp3` se crean relativos al directorio actual.
 
 ## Arquitectura
