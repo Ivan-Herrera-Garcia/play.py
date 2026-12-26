@@ -33,9 +33,11 @@ compilada directamente desde ese commit (ver `HALLAZGOS-Y-REPLICACION.md` §2.5 
   la app indicada por `-Package`. No los ejecutes contra un dispositivo ajeno.
 - Las evidencias pueden contener rutas y metadatos: **sanitízalas** antes de compartirlas
   (ver `docs/evidence-template.md`). `lab/out/` está ignorado por git.
-- El cambio `android:exported="false"` del Lab 1b es una práctica sobre una copia
-  temporal; si lo aplicas para comprobar la mitigación, revierte el manifest después y
-  evalúa antes cualquier impacto en clientes legítimos (Android Auto, asistentes, etc.).
+- Desde Fase 3.1 (`2b1eb0b`) el `<service>` `AudioService` usa
+  `android:exported="false"`; el `<receiver>` `MediaButtonReceiver` sigue
+  `exported="true"` porque `audio_service 0.18.19` lo documenta así para los botones de
+  medios del sistema. Si en el futuro se requiere Android Auto/asistentes u otro cliente
+  externo, evalúa el impacto antes de reabrir el export.
 
 ---
 
@@ -128,39 +130,48 @@ los booleanos como `<boolean value="...">`, que es lo que lee el plugin Android.
 
 ---
 
-## Lab 1 — PoC MediaBrowser contra el servicio exportado
+## Lab 1 — PoC MediaBrowser contra el servicio de audio (y mitigación 1b)
 
-**Objetivo:** comprobar que una app externa puede enlazar al servicio
-`com.example.musica_app/com.ryanheise.audioservice.AudioService` (declarado
-`android:exported="true"` en el manifest actual con filtro
-`android.media.browse.MediaBrowserService`) y leer metadatos/estado, además de pausar.
+**Objetivo:** comprobar si una app externa puede enlazar al servicio
+`com.example.musica_app/com.ryanheise.audioservice.AudioService` y leer
+metadatos/estado o controlar la reproducción.
+
+- **Línea base (`38bd2e3` / `dcc12b3`):** el manifest declaraba `AudioService` con
+  `android:exported="true"` y filtro `android.media.browse.MediaBrowserService`; el PoC
+  conectaba y controlaba la reproducción. Para reproducir ese comportamiento, hazlo en
+  una copia temporal del manifest con `exported="true"` y **no** dejes el cambio.
+- **Estado actual desde Fase 3.1 (`2b1eb0b`):** `AudioService` está
+  `android:exported="false"`; el PoC debe **fallar** al conectar (resultado de Lab 1b).
 
 1. Abre `lab/poc-mediabrowser` en Android Studio (ver su `README.md`, incluido plan B si
    el proyecto mínimo no sincroniza).
 2. Ejecútalo en el mismo emulador/dispositivo con Play.py debug abierta y una pista
-   cargada.
+   reproduciéndose.
 3. Deja corriendo el log:
 
    ```powershell
    adb -s <serial> logcat -s PlayPyLab:I
    ```
 
-4. En el PoC pulsa **Conectar** (paquete por defecto `com.example.musica_app`). Deberías
-   ver `onConnected`, `Root ID`, `MediaController registrado en Handler main`, el título,
-   artista, álbum y el `PlaybackState`.
-5. Pulsa **Pausa** y verifica que la reproducción de Play.py se pausa y el estado cambia
-   (por ejemplo `PLAYING` → `PAUSED`). Prueba también **Play**, **Siguiente** y **Anterior**.
+4. En el PoC pulsa **Conectar** (paquete por defecto `com.example.musica_app`).
+   - Con `exported="true"` (línea base): `onConnected`, `Root ID`,
+     `MediaController registrado en Handler main`, título/artista/álbum y `PlaybackState`.
+   - Con `exported="false"` (estado actual): `onConnectionFailed: el servicio rechazo la
+     conexion (esperado si exported=false)` y en pantalla `Conexion fallida (servicio no
+     exportado o ausente)`; sin metadatos ni `PlaybackState`.
+5. **Regresión con el estado actual:** reproduce/pausa desde Play.py y desde los
+   controles del sistema; la notificación y `cmd media_session dispatch play|pause` o
+   `adb shell input keyevent KEYCODE_MEDIA_PLAY_PAUSE` deben seguir cambiando el estado
+   entre `PLAYING` y `PAUSED`.
 6. Pulsa **Desconectar** o cierra el PoC (`onDestroy` desconecta).
 
-**Evidencia esperada:** captura del PoC mostrando metadatos y estado, y el `logcat` con
-las líneas de `PlayPyLab`. Anota si los controles de transporte tuvieron efecto en la
-notificación de Play.py.
+**Evidencia esperada:** captura del PoC (conectado en línea base o con el fallo en el
+estado actual) y el `logcat` con las líneas de `PlayPyLab`; para la regresión, captura de
+la app/notificación y la salida de `dumpsys media_session` o `cmd media_session dispatch`.
 
-**Mitigación opcional (1b):** en una copia desechable/rama temporal, cambia el servicio
-`AudioService` a `android:exported="false"`, recompila la build debug e intenta conectar
-de nuevo desde el PoC. Se espera `onConnectionFailed` o `SecurityException` con
-`Not allowed to bind to service ...`. Documenta el resultado y **revierte** el cambio.
-No dejes esa modificación aplicada en la app real.
+**Alcance:** si alguna vez se reabre el export, hazlo en una copia/rama temporal, valida
+el impacto en Android Auto, asistentes y clientes legítimos, documenta el resultado y
+revierte si no es una decisión aprobada.
 
 **Limpieza del PoC:** `adb uninstall lab.playpy.poc` o
 `cleanup.ps1 -UninstallPoc -Yes`.
@@ -314,8 +325,9 @@ Usa `lab/docs/evidence-template.md` como base. Como mínimo captura:
 
 - Contexto: fecha, commit, emulador/dispositivo (serial sanitizado), versión de Android,
   build debug, versión de la app y salida resumida de `preflight.ps1`.
-- Lab 1: logcat `PlayPyLab`, captura de metadatos/estado, efecto de pausa; si haces 1b,
-  mensaje de fallo tras `exported="false"`.
+- Lab 1 / 1b: en línea base, logcat `PlayPyLab`, captura de metadatos/estado y efecto de
+  pausa; en el estado actual (`exported="false"`), mensaje de fallo del PoC y captura de
+  la regresión de controles (`dumpsys media_session`, notificación).
 - Lab 2: ruta del respaldo, `inspect-playpy.ps1` antes/después (secciones `shared_prefs`,
   `files/`, `portadas`), captura de la app con `PlayPy Lab`.
 - Lab 3: tamaños y hash de `big_cover.mp3`, `TOTAL PSS/RSS` antes/después y observaciones.

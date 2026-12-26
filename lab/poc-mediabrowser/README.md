@@ -85,7 +85,7 @@ Tag de logcat: `PlayPyLab`.
 
 ## Resultado esperado antes y después de `exported="false"`
 
-### Antes (estado actual del repo: `android:exported="true"` en el servicio)
+### Antes (línea base histórica: `android:exported="true"` en el servicio)
 
 Con la build debug de Play.py instalada y ejecutándose, otra app (el PoC) puede enlazar
 al servicio exportado:
@@ -95,10 +95,9 @@ al servicio exportado:
 - Se muestran título/artista/álbum del `MediaMetadata` y el `PlaybackState`.
 - Los controles de transporte funcionan y se reflejan en la notificación de Play.py.
 
-### Después (mitigación hipotética: `android:exported="false"` en el servicio)
+### Después (mitigación aplicada en Fase 3.1, commit `2b1eb0b`)
 
-Para comprobarlo en el laboratorio, en una copia desechable o rama temporal cambia en
-`android/app/src/main/AndroidManifest.xml`:
+`android/app/src/main/AndroidManifest.xml` declara el servicio con:
 
 ```xml
 <service
@@ -107,19 +106,26 @@ Para comprobarlo en el laboratorio, en una copia desechable o rama temporal camb
     ... >
 ```
 
-Recompila e instala la build debug (`flutter run`), vuelve a abrir el PoC y pulsa
-**Conectar**. Desde otra app el enlace ya no está permitido; se espera alguna de estas
-evidencias (según versión de Android y momento del fallo):
+El `<receiver>` `MediaButtonReceiver` se conserva `exported="true"` porque
+`audio_service 0.18.19` lo documenta así para los botones de medios del sistema.
 
-- `onConnectionFailed: el servicio rechazo la conexion ...` y en pantalla
-  `Conexion fallida (servicio no exportado o ausente)`.
-- `SecurityException` con un mensaje tipo
-  `Not allowed to bind to service Intent { act=android.media.browse.MediaBrowserService cmp=com.example.musica_app/com.ryanheise.audioservice.AudioService }`,
-  mostrado también en el `TextView` de estado.
+Con la build debug actual (recompilada e instalada) y Play.py reproduciendo una pista,
+al pulsar **Conectar** en el PoC se observó:
 
-> El cambio de `exported` es solo una práctica de laboratorio: no lo dejes aplicado en la
-> app real sin evaluar el impacto en Android Auto, asistentes u otros clientes legítimos.
-> Si lo hiciste en una copia temporal, revierte el manifest antes de continuar.
+- `onConnectionFailed: el servicio rechazo la conexion (esperado si exported=false)` y
+  en pantalla `Conexion fallida (servicio no exportado o ausente)`.
+- Sin metadatos ni `PlaybackState` en el PoC.
+- Regresión OK: `cmd media_session dispatch play|pause` y
+  `input keyevent KEYCODE_MEDIA_PLAY_PAUSE` siguen alternando `PLAYING`/`PAUSED`; la
+  notificación sigue presente.
+
+(Según la versión de Android y el momento del fallo puede aparecer también una
+`SecurityException` como
+`Not allowed to bind to service Intent { act=android.media.browse.MediaBrowserService cmp=com.example.musica_app/com.ryanheise.audioservice.AudioService }`.)
+
+> Si alguna vez necesitas reproducir el comportamiento anterior para una prueba,
+> hazlo en una rama/copia temporal con `exported="true"` y revierte después. El estado
+> actual del repo es `exported="false"` de forma intencional.
 
 ## Otras causas de fallo esperadas
 

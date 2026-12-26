@@ -2,13 +2,17 @@
 
 Documento de trabajo del laboratorio. Resume **qué se encontró** al ejecutar los Labs 1–4,
 **cómo se ejecutaron**, **cómo puede replicarlos otra persona** y **el estado tras la
-Fase 1 (compilación) y la Fase 2 (revalidación)**.
+Fase 1 (compilación), la Fase 2 (revalidación) y la Fase 3.1 (mitigación del servicio
+exportado)**.
 
 - Ejecución inicial: 2026-12-25 sobre `38bd2e33aadbabc49a0ea9c507f2b6bef2f23b0e`
   (evidencia base en `lab/out/evidence-lineabase-20261225/`)
 - Revalidación Fase 2: 2026-12-25 sobre `dcc12b3` (`fix(android): compilar con Flutter 3.50.4`)
   con la build compilada directamente desde el repo
   (evidencia nueva en `lab/out/evidence/`)
+- Revalidación Fase 3.1 / Lab 1b: 2026-12-25 sobre `2b1eb0b`
+  (`fix(android): restringir AudioService a clientes internos`), evidencia `lab1b-*` en
+  `lab/out/evidence/`
 - Paquete objetivo: `com.example.musica_app`
 - Build usada en los Labs 1–3: APK **debug** propia (paquete `DEBUGGABLE`)
 - Evidencia (ignorada por git; resumen en `lab/out/evidence/RESUMEN.md`)
@@ -16,9 +20,10 @@ Fase 1 (compilación) y la Fase 2 (revalidación)**.
 > **Estado del repo:** la Fase 1 se aplicó en la rama `fix/build-flutter-3.50.4` con el
 > commit `dcc12b3` (`android/app/build.gradle.kts`, `android/build.gradle.kts`,
 > `pubspec.yaml`, `pubspec.lock`, `lib/main.dart` y
-> `macos/Flutter/GeneratedPluginRegistrant.swift`). `lab/` y `AGENTS.md` siguen sin
-> versionar. La `Fase 3` (servicio exportado, portada gigante, firma release) sigue
-> pendiente.
+> `macos/Flutter/GeneratedPluginRegistrant.swift`). `lab/` quedó versionado en `1e90b64`
+> y `1d6ea57` (`AGENTS.md` sigue sin versionar). De la Fase 3: §6.1 servicio exportado
+> aplicado en `2b1eb0b` (Lab 1b OK) y §6.4 scripts completado; quedan §6.2 portada
+> gigante y §6.3 firma release (diferida mientras la app siga en pruebas).
 
 ---
 
@@ -31,6 +36,7 @@ ejecución inicial sobre `38bd2e3` quedó documentada en el respaldo de evidenci
 | Lab | Resultado (build del repo, `dcc12b3`) | Evidencia |
 |---|---|---|
 | **1. PoC MediaBrowser** | **OK.** Un cliente externo enlazó al `AudioService` exportado, leyó `Root ID: root`, metadatos y estado `PLAYING`, y lo pausó vía `TransportControls`. | `03-lab1-playing.png`, `04-lab1-poc-connected.png`, `04-lab1-poc-connect.log`, `05-lab1-poc-paused.png`, `05-lab1-poc-pause.log` |
+| **1b. Mitigación del servicio** | **OK (Fase 3.1, `2b1eb0b`).** Con `AudioService` `android:exported="false"`, el PoC recibe `onConnectionFailed` y no ve la sesión; reproducción, notificación y controles del sistema siguen funcionando. `MediaButtonReceiver` permanece `exported="true"`. | `lab1b-01-poc-rechazo.png`, `lab1b-02-logcat-poc.txt`, `lab1b-03-regresion-controles.txt`, `lab1b-04-app-controles.png`, `lab1b-05-manifest-merged.txt` |
 | **2. Inyección de cola por `shared_prefs`** | **OK** tras crear un `shared_prefs/FlutterSharedPreferences.xml` inicial (`<map />`) con `run-as`. La app mostró `PlayPy Lab · 1 canciones` y la pista `playpy_lab`; el formato vigente de lista (`prefijo + ! + JSON`) funcionó. PSS 334,764 KB / RSS 436,756 KB. | `01-lab2-queue.png`, `02-inspect-after-inject.txt` |
 | **3. MP3 con carátula 6000×6000** | **OK**, con activos equivalentes generados sin `ffmpeg`. La memoria subió de **PSS 334,764 KB** a **PSS 590,980 KB** (y 574,344 KB tras tocar la pista): **+256,216 KB (~250 MiB) de PSS** contra la línea base de la misma corrida. | `06-lab3-big-cover.png`, `07-lab3-inspect-after-big-cover.txt`, `08-lab3-inspect-after-play.txt`, `08-lab3-after-play.png` |
 | **4. Firma debug del release** | **OK.** El APK release del repo (53,040,069 B) sigue firmado con `C=US, O=Android, CN=Android Debug` (deuda de Fase 3). | `09-lab4-inspect-release-signature.txt` |
@@ -206,10 +212,11 @@ Verificación de la Fase 1 (misma máquina/emulador de los Labs):
 
 ### 3.1 Lab 1 — `AudioService` exportado y controlable desde otra app
 
-- Manifest actual (`android/app/src/main/AndroidManifest.xml:37-45`): el servicio
-  `com.ryanheise.audioservice.AudioService` tiene `android:exported="true"` y filtro
-  `android.media.browse.MediaBrowserService`. El `MediaButtonReceiver` también está
-  `exported="true"` (`:47-54`; no formó parte de la prueba).
+- Línea base (`38bd2e3`; repetido en `dcc12b3`): `android/app/src/main/AndroidManifest.xml:37-45`
+  declaraba `com.ryanheise.audioservice.AudioService` con `android:exported="true"` y filtro
+  `android.media.browse.MediaBrowserService`; el `MediaButtonReceiver` también estaba
+  `exported="true"` (`:47-54`; no formó parte de la prueba). Desde Fase 3.1 el servicio
+  es `android:exported="false"` (`:39-47`).
 - El PoC de `lab/poc-mediabrowser` (APK 883,154 B, paquete `lab.playpy.poc`) conectó sin
   permisos especiales y recibió:
   - `Root ID: root`
@@ -228,10 +235,29 @@ Verificación de la Fase 1 (misma máquina/emulador de los Labs):
   `lab/out/evidence/03-lab1-playing.png`, `04-lab1-poc-*` y `05-lab1-poc-*`
   (`RESUMEN.md`). El PoC se desinstaló al terminar.
 - **Lectura:** un cliente externo puede observar metadatos/estado y controlar la
-  reproducción de la build debug. La mitigación opcional **Lab 1b**
-  (`exported="false"` en copia temporal) **no se ejecutó**; queda pendiente para después
-  de decidir si se cambia el servicio (evaluar impacto en Android Auto, asistentes y
-  clientes legítimos de MediaBrowser antes de aplicar el cambio).
+  reproducción de la build debug. Se mitigó en Fase 3.1 (ver abajo); no se requiere
+  Android Auto, asistentes ni clientes externos.
+- **Fase 3.1 — mitigación aplicada (`2b1eb0b`, Lab 1b):** `AudioService` pasó a
+  `android:exported="false"` (`android/app/src/main/AndroidManifest.xml:39-47`) y se
+  conserva `MediaButtonReceiver` con `exported="true"` (`:49-56`) porque
+  `audio_service 0.18.19` lo documenta así para los botones de medios del sistema.
+  Validación con la build debug recompilada (APK 167,404,204 B) instalada en el
+  emulador, con la pista reproduciéndose:
+  - PoC `lab.playpy.poc` (reinstalado): `onConnectionFailed: el servicio rechazo la
+    conexion (esperado si exported=false)`; UI `Conexion fallida (servicio no exportado
+    o ausente)`; sin metadatos ni `PlaybackState`.
+  - Regresión: `cmd media_session dispatch play/pause` alternó `PLAYING`/`PAUSED`;
+    `input keyevent KEYCODE_MEDIA_PLAY_PAUSE` alternó `PAUSED`/`PLAYING`; la
+    notificación siguió presente (`channel=com.ivan.musica.channel.audio`,
+    `FOREGROUND_SERVICE`, 1 acción); la app mostró la pista sonando al 67% (`00:43`).
+  - Manifest fusionado: `AudioService` `exported="false"`,
+    `MediaButtonReceiver` `exported="true"` (`lab1b-05-manifest-merged.txt`).
+  - Evidencia: `lab1b-01-poc-rechazo.png`, `lab1b-02-logcat-poc.txt`,
+    `lab1b-03-regresion-controles.txt`, `lab1b-04-app-controles.png`,
+    `lab1b-05-manifest-merged.txt` (`RESUMEN.md`).
+  - **Alcance:** si en el futuro se requiere Android Auto/asistentes/clientes externos,
+    habrá que reabrir el export con permisos/firma o un servicio separado y repetir el
+    Lab 1; el `MediaButtonReceiver` sigue exportado por requisito del plugin.
 
 ### 3.2 Lab 2 — Cola inyectada por `shared_prefs`
 
@@ -648,11 +674,13 @@ midió 883,154 B y se instaló como `lab.playpy.poc`.
 6. Pulsa **Pausa** y comprueba el cambio a `PAUSED (2)` tanto en el PoC como en
    `dumpsys media_session` y logcat (`TransportControls.pause() enviado`).
 
-7. **Lab 1b opcional (no ejecutado aquí):** en una copia desechable del repo cambia
-   `android:exported="true"` a `"false"` en el `<service>` de `AudioService`, recompila
-   debug e intenta conectar de nuevo con el PoC. Debe fallar (`onConnectionFailed` o
-   `SecurityException`); documenta el resultado y revierte el cambio. Evalúa antes el
-   impacto en clientes legítimos.
+7. **Lab 1b (ejecutado en Fase 3.1, commit `2b1eb0b`):** con el manifest actual el
+   servicio `AudioService` ya está en `android:exported="false"`; no hay que cambiar
+   nada. Compila debug, instala, reproduce una pista y pulsa **Conectar** en el PoC.
+   Debe mostrarse `onConnectionFailed` / `Conexion fallida (servicio no exportado o
+   ausente)` y la app debe seguir reproduciendo y respondiendo a notificación y
+   controles del sistema. Resultado y evidencia en §3.1. Si alguna vez se revierte el
+   cambio, repetir este paso debe volver a dar `onConnected`.
 
 ### 4.6 Ejecutar el Lab 2
 
@@ -904,32 +932,29 @@ nueva en `lab/out/evidence/` (`RESUMEN.md`) y documentación actualizada
 (`lab/HALLAZGOS-Y-REPLICACION.md`, `lab/README.md`, `lab/PLAN-CORRECCION.md` y
 `README.md` raíz).
 
+**Cerrado en Fase 3.1 (`2b1eb0b`):** `AudioService` con `android:exported="false"`;
+Lab 1b confirmó el rechazo del PoC (`onConnectionFailed`) sin regresión de reproducción,
+notificación ni controles del sistema. `MediaButtonReceiver` se mantiene
+`exported="true"` según `audio_service 0.18.19`.
+
+**Cerrado en Fase 3.4 (`1d6ea57`):** `inject-queue.ps1` crea `<map />` y `files/` si
+faltan; `cleanup.ps1 -PreserveEvidence` conserva `out/evidence` antes de `-CleanLocal`.
+
 **Pendiente (Fase 3, por orden de riesgo):**
 
-1. **Servicio exportado (Lab 1) — Medio.** Decidir si se mantiene
-   `android:exported="true"` con controles adicionales (permisos/firma) o se restringe a
-   `false`; evaluar impacto en Android Auto, asistentes y clientes legítimos. Después
-   ejecutar Lab 1b para comprobar la mitigación.
-2. **Portada gigante (Lab 3) — Medio.** Perfilar primero (Flutter DevTools / Android Studio
+1. **Portada gigante (Lab 3) — Medio.** Perfilar primero (Flutter DevTools / Android Studio
    Profiler) para confirmar si el pico está en la decodificación pese a `cacheWidth`.
    Evaluar límites de dimensiones/tamaño de APIC, miniaturas al guardar portadas o
    decodificación acotada. Si cambia el formato de caché, incrementar la versión del
    nombre (`_v1` → `_v2`).
-3. **Firma release (Lab 4) — Alto.** Sustituir la firma debug por un keystore real con
+2. **Firma release (Lab 4) — Alto.** Sustituir la firma debug por un keystore real con
    gestión de secretos fuera del repo (`key.properties`/CI); definir si el repo seguirá
    permitiendo builds release locales con debug (no recomendado para distribución).
    **Decisión del usuario (2026-12-25):** la app sigue en pruebas y no se ha publicado;
    no se configura keystore por ahora. Se mantiene `CN=Android Debug` como deuda conocida
    y se retoma antes de distribuir; no generar claves sin autorización.
-4. **Herramientas del laboratorio — Bajo (mitigadas en Fase 3.4).**
-   - `cleanup.ps1 -PreserveEvidence`: hecho y probado en carpeta aislada (copia a
-     `%TEMP%\playpy-evidence-<stamp>`; si falla, conserva `lab/out`).
-   - `inject-queue.ps1`: crea `<map />` y `files/` si faltan; probado tras `pm clear`
-     con `tone60-fixed.mp3` (exit 0).
-   - Fallback sin `ffmpeg` del Lab 3: documentado en §4.7.
-   - Pendiente menor: que `cleanup.ps1` borre también `files/metadatos_cache_v1.json` y
-     `files/portadas` (hoy se hace a mano). Lab 1b cuando se decida el cambio de
-     exportación.
+3. **Herramientas del laboratorio — Bajo (pendiente menor).** Que `cleanup.ps1` borre
+   también `files/metadatos_cache_v1.json` y `files/portadas` (hoy se hace a mano).
 
 ---
 
@@ -942,7 +967,7 @@ nueva en `lab/out/evidence/` (`RESUMEN.md`) y documentación actualizada
 | `lab/scripts/inject-queue.ps1` | — | Inyección de cola y formato de lista |
 | `lab/scripts/inspect-playpy.ps1` | — | Inspección de paquete, prefs, files, PSS/RSS, media_session y firma |
 | `lab/scripts/cleanup.ps1` | — | Restauración, borrado y desinstalación del PoC |
-| `android/app/src/main/AndroidManifest.xml` | 37-54 | `<service>` `AudioService` exportado y `MediaButtonReceiver` |
+| `android/app/src/main/AndroidManifest.xml` | 39-47, 49-56 | `<service>` `AudioService` (`exported="false"` desde Fase 3.1) y `MediaButtonReceiver` (`exported="true"`) |
 | `android/app/build.gradle.kts` | 9-10, 36-38 | `compileSdk = 37`; firma debug en release |
 | `android/build.gradle.kts` | 22-30 | Workaround KGP puntual para `:audio_session` |
 | `android/gradle.properties` | 4-6 | `android.newDsl=false`, `android.builtInKotlin=false` |

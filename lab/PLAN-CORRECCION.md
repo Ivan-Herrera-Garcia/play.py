@@ -13,8 +13,12 @@ Plan de trabajo posterior a la ejecución y documentación de los Labs 1–4
 - Estado tras Fase 3.4 (2026-12-25): mejoras de scripts del laboratorio aplicadas y
   probadas (`inject-queue.ps1` crea `<map />` y `files/` si faltan; `cleanup.ps1`
   `-PreserveEvidence`). Firma release diferida por decisión del usuario: la app sigue
-  en pruebas y no se ha publicado. Queda pendiente §6.1 (servicio exportado + Lab 1b),
-  §6.2 (portada gigante) y §6.3 (keystore antes de distribuir).
+  en pruebas y no se ha publicado.
+- Estado tras Fase 3.1 (2026-12-25): `AudioService` restringido con
+  `android:exported="false"` en el commit `2b1eb0b`; Lab 1b OK (el PoC recibe
+  `onConnectionFailed`, sin regresión de reproducción, notificación ni controles del
+  sistema). `MediaButtonReceiver` sigue `exported="true"` según `audio_service 0.18.19`.
+  Queda pendiente §6.2 (portada gigante) y §6.3 (keystore antes de distribuir).
 
 ---
 
@@ -51,7 +55,7 @@ selección de carpetas.
 | 1 | El repo no compila con Flutter 3.50.4: `compileSdk` 36 < 37 que exige `permission_handler_android 14.2.1` | **Alto** (bloquea todo) | 1 | `compileSdk = 37` explícito en `android/app/build.gradle.kts` |
 | 2 | `file_picker 8.3.7` compila contra SDK 34; su dependencia `flutter_plugin_android_lifecycle 2.0.35` exige 36+ | **Alto** (bloquea build) | 1 | Actualizar `file_picker` a `13.6.3` y adaptar las 2 llamadas en `lib/main.dart` |
 | 3 | `audio_session 0.2.4` no aplica KGP con AGP ≥ 9 porque asume Kotlin integrado, pero `gradle.properties` tiene `android.builtInKotlin=false` | **Alto** (bloquea build) | 1 | Workaround Gradle puntual para `:audio_session` (ver §4.3) |
-| 4 | `AudioService` y `MediaButtonReceiver` exportados (`android:exported="true"`) permiten que otra app controle la reproducción | **Medio** | 3 | Evaluar necesidad real; si no se requiere cliente externo, cerrar export (Lab 1b) |
+| 4 | `AudioService` y `MediaButtonReceiver` exportados (`android:exported="true"`) permiten que otra app controle la reproducción | **Medio** | 3 | Mitigado en Fase 3.1: `AudioService` a `exported="false"` (Lab 1b OK); `MediaButtonReceiver` se mantiene `true` según el plugin |
 | 5 | Portada 6000×6000 sube ~+222 MiB de PSS en la lista | **Medio** (crash en equipos con poca RAM) | 3 | Perfilar primero; acotar/validar APIC y generar miniatura en el guardado |
 | 6 | El build release se firma con la clave debug (`signingConfig = debug`) | **Alto** (distribución) | 3 | Keystore propio fuera del repo + configuración por propiedades/CI |
 | 7 | Herramientas del laboratorio: bootstrap de prefs, `-CleanLocal` borra evidencia, falta de fallback documentado sin `ffmpeg` | **Bajo** | 3 | Mejoras a scripts y README del lab |
@@ -273,25 +277,36 @@ Criterios:
 
 ---
 
-## 6. Fase 3 — Correcciones de seguridad, rendimiento y calidad (EN CURSO: §6.4 hecho; §6.1–6.3 pendientes)
+## 6. Fase 3 — Correcciones de seguridad, rendimiento y calidad (EN CURSO: §6.1 y §6.4 hechos; §6.2 pendiente; §6.3 diferida)
 
 > Ordenadas por riesgo/impacto. Cada una debe ir en cambio separado y con su propia
 > validación; no mezclarlas con la Fase 1.
 
-### 6.1 Servicio exportado (Lab 1 / Lab 1b) — **Medio**
+### 6.1 Servicio exportado (Lab 1 / Lab 1b) — **Hecho (Fase 3.1, commit `2b1eb0b`)**
 
-- **Problema:** `android/app/src/main/AndroidManifest.xml:37-54` declara
+- **Problema:** `android/app/src/main/AndroidManifest.xml:37-54` declaraba
   `AudioService` y `MediaButtonReceiver` con `android:exported="true"`; cualquier app
-  instalada puede conectar al `MediaBrowser` y controlar/leer la sesión.
-- **Antes de tocar:** confirmar si la app necesita clientes externos (Android Auto,
-  asistentes, controles de terceros). Si se requiere alguno, evaluar alternativas
-  (permisos, firma, servicio separado) y su impacto.
-- **Cambio candidato:** `android:exported="false"` en los componentes que no deban
-  ser accesibles externamente.
-- **Validación:** ejecutar Lab 1b (intento de conexión del PoC debe fallar por
-  `SecurityException`/`onConnectionFailed`), y regresión de reproducción normal,
-  notificaciones y controles del sistema que se conserven.
-- **Evidencia:** log del PoC fallido + nota de decisión en `lab/HALLAZGOS-Y-REPLICACION.md`.
+  instalada podía conectar al `MediaBrowser` y controlar/leer la sesión.
+- **Decisión:** la app es un reproductor local sin Android Auto ni asistentes; se
+  restringió el servicio. Fuente: `audio_service 0.18.19` documenta `exported="true"`
+  para ambos componentes, por lo que se dejó el `MediaButtonReceiver` como está.
+- **Cambio aplicado:** `AudioService` con `android:exported="false"`
+  (`android/app/src/main/AndroidManifest.xml:39-47`, comentario en español);
+  `MediaButtonReceiver` sigue `exported="true"` (`:49-56`).
+- **Validación (Lab 1b, build debug recompilada, APK 167,404,204 B):**
+  - El PoC `lab.playpy.poc` recibió
+    `onConnectionFailed: el servicio rechazo la conexion (esperado si exported=false)` y
+    mostró `Conexion fallida (servicio no exportado o ausente)`, sin metadatos ni
+    `PlaybackState`.
+  - Regresión OK: `cmd media_session dispatch play|pause` y
+    `KEYCODE_MEDIA_PLAY_PAUSE` alternaron `PLAYING`/`PAUSED`; notificación presente
+    (`com.ivan.musica.channel.audio`, `FOREGROUND_SERVICE`); la app mostró reproducción
+    al 67%.
+- **Evidencia:** `lab/out/evidence/lab1b-01-poc-rechazo.png`, `lab1b-02-logcat-poc.txt`,
+  `lab1b-03-regresion-controles.txt`, `lab1b-04-app-controles.png`,
+  `lab1b-05-manifest-merged.txt`; nota en `lab/HALLAZGOS-Y-REPLICACION.md` §3.1.
+- **Si se requiere Android Auto/asistentes en el futuro:** reabrir el export con
+  permisos/firma o un servicio separado y repetir Lab 1/1b.
 
 ### 6.2 Portada gigante (Lab 3) — **Medio**
 
@@ -385,7 +400,7 @@ Criterios:
 | Firma release | `apksigner verify --print-certs ...app-release.apk` | En Fase 1–2: sigue `CN=Android Debug` (deuda conocida). Tras §6.3: certificado real |
 | Smoke funcional | Instalar debug en emulador propio; seleccionar archivos y carpeta; reproducir/pausar; reabrir | Flujos OK; cola y estado persisten |
 | Labs 1–4 | `lab/scripts/preflight.ps1`, `inject-queue.ps1`, `inspect-playpy.ps1`, PoC, `make-big-cover.ps1`/fallback | Resultados equivalentes a la línea base documentada |
-| Lab 1b (si se aplica) | PoC contra `AudioService` restringido | Conexión rechazada; sin regresión de reproducción |
+| Lab 1b (hecho en Fase 3.1) | PoC contra `AudioService` con `exported="false"` | Conexión rechazada (`onConnectionFailed`) y sin regresión de reproducción, notificación ni controles |
 | Lab 3 (tras §6.2) | `inspect-playpy.ps1` con portada gigante | PSS/RSS acotados frente a línea base del mismo build |
 | Estado git | `git status --short` y `git diff` | Solo archivos previstos; `lab/out` ignorado; sin secretos |
 
@@ -409,6 +424,11 @@ Criterios:
   usuarios no podrán actualizar con una firma distinta sin desinstalar; coordinar
   antes de publicar. No generar ni commitear keystores sin autorización. Decisión
   2026-12-25: diferida mientras la app siga en pruebas sin distribuir.
+- **`AudioService` con `exported="false"` (Fase 3.1):** apps externas (Android Auto,
+  asistentes, controles de terceros) ya no pueden enlazar al `MediaBrowser`. Es el
+  comportamiento buscado; si más adelante se requiere, reabrir con permisos/firma o un
+  servicio separado y repetir Lab 1/1b. El `MediaButtonReceiver` sigue exportado por
+  requisito de `audio_service 0.18.19`; revisar si el plugin cambia esa recomendación.
 - **Cambios de datos:** Fase 1 no toca formatos; §6.2 si cambia portadas requiere
   versionar cache y limpiar portadas viejas de forma controlada.
 - **Evidencia del lab:** conservar copia fuera de `lab/out` antes de `cleanup.ps1`
@@ -424,9 +444,9 @@ Criterios:
    `pubspec.lock`, `lib/main.dart`). Validar y mostrar diff.
 3. **Fase 2:** re-ejecutar Labs 1–4 con la build del repo, actualizar evidencia y
    documentación del laboratorio.
-4. **Fase 3:** commits/PRs separados en el orden: §6.1 servicio exportado (tras Lab 1b),
-   §6.2 portada/memoria, §6.3 firma release (cuando se decida keystore antes de
-   distribuir), §6.4 scripts (hecho), §6.5 deuda técnica.
+4. **Fase 3:** commits/PRs separados: §6.1 servicio exportado **hecho** (`2b1eb0b`),
+   §6.4 scripts **hecho** (`1d6ea57`), §6.2 portada/memoria pendiente, §6.3 firma
+   release cuando se decida keystore antes de distribuir, §6.5 deuda técnica.
 
 No hacer commit, push ni cambios fuera del alcance sin autorización explícita.
 
@@ -440,6 +460,7 @@ No hacer commit, push ni cambios fuera del alcance sin autorización explícita.
    manteniendo `android.builtInKotlin=false`? (recomendado)
 3. ¿Fijamos Flutter 3.50.4 + SDK Platform 37 como entorno de referencia y lo
    documentamos, o hay una versión de Flutter distinta que deba usar el equipo?
-4. Para Fase 3: ¿cuándo entramos con `android:exported`? ¿Se requiere soporte de
-   Android Auto/asistentes que condicione el servicio exportado? La firma de release
-   queda diferida por decisión del usuario (2026-12-25): app en pruebas, sin publicar.
+4. Para §6.2 (portada gigante): ¿perfilamos primero con `big_cover.mp3` en el emulador
+   antes de elegir entre limitar APIC, guardar miniatura o decodificación acotada?
+   `android:exported` quedó resuelto en Fase 3.1 y la firma de release sigue diferida
+   por decisión del usuario (2026-12-25): app en pruebas, sin publicar.
