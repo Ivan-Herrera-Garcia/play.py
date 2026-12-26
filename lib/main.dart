@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math' show min;
+import 'dart:math' show min, pi, sin;
 import 'dart:typed_data' show Uint8List;
 import 'dart:ui' as ui;
 
@@ -126,6 +126,7 @@ abstract final class Radios {
   static const sm = 12.0;
   static const md = 16.0;
   static const lg = 20.0;
+  static const control = 22.0;
   static const xl = 24.0;
   static const xxl = 28.0;
   static const panel = 32.0;
@@ -144,12 +145,15 @@ abstract final class Movimiento {
 abstract final class Cristal {
   static const radio = 24.0;
   static const blur = 24.0;
+  static const blurControl = 20.0;
   static const bordeClaro = 0.78;
   static const bordeOscuro = 0.20;
   static const luzClaroInicio = 0.64;
   static const luzClaroFin = 0.30;
   static const luzOscuroInicio = 0.16;
   static const luzOscuroFin = 0.05;
+  static const tinteFilaClaro = 0.58;
+  static const tinteFilaOscuro = 0.08;
 }
 
 ColorScheme _esquema(Brightness brillo) {
@@ -512,6 +516,67 @@ class _Mancha extends StatelessWidget {
         shape: BoxShape.circle,
         gradient: RadialGradient(
           colors: [_a(color, intensidad), _a(color, 0)],
+        ),
+      ),
+    );
+  }
+}
+
+/// Barras animadas que marcan la pista activa en la cola.
+class _Ecualizador extends StatefulWidget {
+  const _Ecualizador({required this.color});
+
+  final Color color;
+
+  @override
+  State<_Ecualizador> createState() => _EcualizadorState();
+}
+
+class _EcualizadorState extends State<_Ecualizador>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _control;
+
+  @override
+  void initState() {
+    super.initState();
+    _control = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _control.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ExcludeSemantics(
+      child: SizedBox(
+        width: 14,
+        height: 18,
+        child: AnimatedBuilder(
+          animation: _control,
+          builder: (context, _) {
+            final t = _control.value * pi;
+            return Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (var i = 0; i < 3; i++)
+                  Container(
+                    width: 3,
+                    height: 6 + 12 * (0.5 + 0.5 * sin(t + i * 1.9)),
+                    decoration: BoxDecoration(
+                      color: widget.color,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -1562,10 +1627,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   ) {
     if (_ios(context)) {
       return Padding(
-        padding: const EdgeInsets.only(left: 8),
+        padding: const EdgeInsets.only(left: Espacios.xs),
         child: GlassBox(
-          radius: 22,
-          blur: 20,
+          radius: Radios.control,
+          blur: Cristal.blurControl,
           child: SizedBox(
             width: 44,
             height: 44,
@@ -1579,11 +1644,101 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       );
     }
     return Padding(
-      padding: const EdgeInsets.only(left: 4),
+      padding: const EdgeInsets.only(left: Espacios.xs),
       child: IconButton.filledTonal(
         tooltip: tip,
-        icon: Icon(material),
+        icon: Icon(material, size: 21),
+        style: IconButton.styleFrom(fixedSize: const Size(44, 44)),
         onPressed: onPressed,
+      ),
+    );
+  }
+
+  // ---------- Encabezado de la cola ----------
+  Widget _encabezadoCola({required bool aleatorio}) {
+    final tema = Theme.of(context);
+    final scheme = tema.colorScheme;
+    final texto = tema.textTheme;
+    final cantidad = _pistas.length;
+    final etiqueta = cantidad == 1 ? '1 canción' : '$cantidad canciones';
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        Espacios.lg,
+        0,
+        Espacios.lg,
+        Espacios.sm,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            _tituloApp,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: texto.titleLarge?.copyWith(
+              fontWeight: FontWeight.w800,
+              color: scheme.onSurface,
+            ),
+          ),
+          const SizedBox(height: Espacios.xxs),
+          Row(
+            children: [
+              Icon(
+                _icono(
+                  context,
+                  Icons.queue_music_rounded,
+                  CupertinoIcons.music_note_list,
+                ),
+                size: 16,
+                color: scheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                etiqueta,
+                style: texto.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+          if (aleatorio) ...[
+            const SizedBox(height: Espacios.sm),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: Espacios.sm,
+                vertical: Espacios.xs,
+              ),
+              decoration: BoxDecoration(
+                color: scheme.primaryContainer,
+                borderRadius: BorderRadius.circular(Radios.md),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    _icono(
+                      context,
+                      Icons.shuffle_rounded,
+                      CupertinoIcons.shuffle,
+                    ),
+                    size: 16,
+                    color: scheme.onPrimaryContainer,
+                  ),
+                  const SizedBox(width: Espacios.xs),
+                  Expanded(
+                    child: Text(
+                      'Aleatorio activo: desactívalo para reordenar la cola.',
+                      style: texto.bodySmall?.copyWith(
+                        color: scheme.onPrimaryContainer,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -1624,9 +1779,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           scrolledUnderElevation: 0,
           title: Text(
             'Play.py',
-            style: TextStyle(
+            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
               fontWeight: FontWeight.w800,
-              letterSpacing: ios ? -0.5 : 0,
+              letterSpacing: ios ? -0.6 : -0.2,
             ),
           ),
           actions: [
@@ -1650,39 +1805,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                 'Limpiar cola',
                 _limpiarCola,
               ),
-            const SizedBox(width: 12),
+            const SizedBox(width: Espacios.sm),
           ],
         ),
         if (!tieneCola)
           SliverFillRemaining(hasScrollBody: false, child: _vacio(scheme))
         else ...[
           SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '$_tituloApp · ${_pistas.length} canciones',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                  if (aleatorio)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(
-                        'Aleatorio activo: desactívalo para reordenar la cola.',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: scheme.primary,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
+            child: _encabezadoCola(aleatorio: aleatorio),
           ),
           if (aleatorio)
             SliverList.builder(
@@ -1698,15 +1828,15 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             SliverReorderableList(
               itemCount: visibles.length,
               onReorder: _reordenar,
-              // Durante el arrastre la fila vive en el Overlay, fuera del
-              // Scaffold: sin este Material, ListTile lanza "No Material widget found".
+              // Durante el arrastre la fila sale del Scaffold y se dibuja en
+              // el Overlay: el Material transparente conserva el tema.
               proxyDecorator: (child, index, animation) {
                 return AnimatedBuilder(
                   animation: animation,
                   builder: (context, c) {
-                    final t = Curves.easeInOut.transform(animation.value);
+                    final t = Movimiento.curva.transform(animation.value);
                     return Transform.scale(
-                      scale: 1 + 0.03 * t,
+                      scale: 1 + 0.025 * t,
                       child: Material(type: MaterialType.transparency, child: c),
                     );
                   },
@@ -1817,6 +1947,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final porDefecto = Image.asset(
       _kPortadaAsset,
       fit: BoxFit.cover,
+      cacheWidth: (tam * 3).round(),
       errorBuilder: (c, e, s) => respaldo,
     );
 
@@ -1842,44 +1973,62 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     required bool actual,
     required bool reordenable,
   }) {
-    final scheme = Theme.of(context).colorScheme;
-    final dark = Theme.of(context).brightness == Brightness.dark;
+    final tema = Theme.of(context);
+    final scheme = tema.colorScheme;
+    final texto = tema.textTheme;
+    final oscuro = tema.brightness == Brightness.dark;
     final ios = _ios(context);
 
     final duracion = _duraciones[pista.ruta] ?? pista.duracion;
     final textoDuracion = duracion != null ? _fmt(duracion) : '--:--';
 
-    final colorTile = actual
-        ? (ios ? _a(scheme.primary, dark ? 0.35 : 0.22) : scheme.secondaryContainer)
+    final colorFondo = actual
+        ? (ios
+              ? _a(scheme.primary, oscuro ? 0.24 : 0.14)
+              : scheme.secondaryContainer)
         : (ios
-              ? _a(Colors.white, dark ? 0.07 : 0.55)
+              ? _a(
+                  Colors.white,
+                  oscuro ? Cristal.tinteFilaOscuro : Cristal.tinteFilaClaro,
+                )
               : scheme.surfaceContainerHigh);
 
-    final colorPrincipal = actual
+    final colorBorde = actual
+        ? _a(scheme.primary, oscuro ? 0.55 : 0.35)
+        : _a(scheme.outlineVariant, oscuro ? 0.45 : 0.60);
+
+    final colorTitulo = actual
         ? (ios ? scheme.primary : scheme.onSecondaryContainer)
         : scheme.onSurface;
 
-    final subtitulo = [
-      pista.artista,
-      pista.album,
-    ].whereType<String>().where((s) => s.isNotEmpty).join(' · ');
+    final colorSecundario = actual
+        ? (ios
+              ? _a(scheme.primary, 0.85)
+              : _a(scheme.onSecondaryContainer, 0.78))
+        : scheme.onSurfaceVariant;
 
-    // Miniatura: carátula real si existe; si no, el icono de siempre.
+    const tamMiniatura = 50.0;
+    final radioFila = BorderRadius.circular(ios ? Radios.lg : Radios.xl);
+    final radioMiniatura = BorderRadius.circular(tamMiniatura * 0.28);
+
+    final artista = pista.artista?.trim() ?? '';
+    final album = pista.album?.trim() ?? '';
+    final tieneSubtitulo = artista.isNotEmpty || album.isNotEmpty;
+
+    // Miniatura: carátula real con ecualizador si está activa; si no, icono.
     final Widget leading;
     if (pista.portada != null) {
       leading = Stack(
         children: [
-          _caratula(46, portada: pista.portada),
+          _caratula(tamMiniatura, portada: pista.portada),
           if (actual)
             Positioned.fill(
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(46 * 0.28),
+                borderRadius: radioMiniatura,
                 child: ColoredBox(
-                  color: _a(Colors.black, 0.45),
-                  child: Icon(
-                    _icono(context, Icons.graphic_eq_rounded, CupertinoIcons.waveform),
-                    color: Colors.white,
-                    size: 22,
+                  color: _a(scheme.scrim, 0.48),
+                  child: const Center(
+                    child: _Ecualizador(color: Colors.white),
                   ),
                 ),
               ),
@@ -1888,94 +2037,185 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       );
     } else {
       leading = Container(
-        width: 46,
-        height: 46,
+        width: tamMiniatura,
+        height: tamMiniatura,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          color: actual ? scheme.primary : _a(scheme.primary, dark ? 0.22 : 0.12),
+          borderRadius: radioMiniatura,
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: actual
+                ? [scheme.primary, scheme.tertiary]
+                : [
+                    _a(scheme.primary, oscuro ? 0.32 : 0.14),
+                    _a(scheme.tertiary, oscuro ? 0.22 : 0.12),
+                  ],
+          ),
+          border: actual
+              ? null
+              : Border.all(
+                  color: _a(scheme.primary, oscuro ? 0.18 : 0.10),
+                ),
         ),
         child: Icon(
           actual
               ? _icono(context, Icons.graphic_eq_rounded, CupertinoIcons.waveform)
               : _icono(context, Icons.music_note_rounded, CupertinoIcons.music_note),
           color: actual ? scheme.onPrimary : scheme.primary,
-          size: 22,
+          size: 24,
         ),
       );
     }
 
+    final fondoEliminar = Container(
+      color: scheme.error,
+      alignment: Alignment.centerRight,
+      padding: const EdgeInsets.only(right: Espacios.lg),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Quitar',
+            style: texto.labelLarge?.copyWith(
+              color: scheme.onError,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(width: Espacios.xs),
+          Icon(
+            _icono(context, Icons.delete_rounded, CupertinoIcons.trash),
+            color: scheme.onError,
+            size: 22,
+          ),
+        ],
+      ),
+    );
+
     return Padding(
       key: ValueKey(pista.ruta),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      padding: const EdgeInsets.symmetric(
+        horizontal: Espacios.md,
+        vertical: 3,
+      ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(ios ? 20 : 24),
+        borderRadius: radioFila,
         child: Dismissible(
           key: ValueKey('d_${pista.ruta}'),
           direction: DismissDirection.endToStart,
-          background: Container(
-            color: Colors.red.shade700,
-            alignment: Alignment.centerRight,
-            padding: const EdgeInsets.only(right: 24),
-            child: Icon(
-              _icono(context, Icons.delete_rounded, CupertinoIcons.trash),
-              color: Colors.white,
-            ),
-          ),
+          background: fondoEliminar,
           onDismissed: (_) => _quitarPista(pista.ruta),
-          child: ListTile(
-            tileColor: colorTile,
-            contentPadding: const EdgeInsets.only(left: 14, right: 8, top: 2, bottom: 2),
-            leading: leading,
-            title: Text(
-              pista.titulo,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: colorPrincipal,
-                fontWeight: actual ? FontWeight.w700 : FontWeight.w500,
-              ),
+          child: Material(
+            color: colorFondo,
+            shape: RoundedRectangleBorder(
+              borderRadius: radioFila,
+              side: BorderSide(color: colorBorde),
             ),
-            subtitle: Text(
-              subtitulo,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: scheme.onSurfaceVariant),
-            ),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  textoDuracion,
-                  style: TextStyle(
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                    color: actual ? colorPrincipal : scheme.onSurfaceVariant,
-                  ),
-                ),
-                if (reordenable)
-                  ReorderableDragStartListener(
-                    index: i,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                      child: Icon(
-                        _icono(
-                          context,
-                          Icons.drag_handle_rounded,
-                          CupertinoIcons.line_horizontal_3,
-                        ),
-                        color: scheme.onSurfaceVariant,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () async {
+                final idx = _pistas.indexWhere((e) => e.ruta == pista.ruta);
+                if (idx >= 0) {
+                  await _player.seek(Duration.zero, index: idx);
+                  _player.play();
+                }
+              },
+              onLongPress: () => _opcionesPista(pista),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(10, 9, 4, 9),
+                child: Row(
+                  children: [
+                    AnimatedContainer(
+                      duration: Movimiento.media,
+                      curve: Movimiento.curva,
+                      width: 3,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: actual ? scheme.primary : Colors.transparent,
+                        borderRadius: BorderRadius.circular(Radios.pastilla),
                       ),
                     ),
-                  ),
-              ],
+                    const SizedBox(width: Espacios.xs),
+                    leading,
+                    const SizedBox(width: Espacios.sm),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            pista.titulo,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: texto.titleMedium?.copyWith(
+                              color: colorTitulo,
+                              fontWeight: actual
+                                  ? FontWeight.w700
+                                  : FontWeight.w600,
+                            ),
+                          ),
+                          if (tieneSubtitulo) ...[
+                            const SizedBox(height: 2),
+                            Text.rich(
+                              TextSpan(
+                                children: [
+                                  if (artista.isNotEmpty)
+                                    TextSpan(
+                                      text: artista,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  if (artista.isNotEmpty && album.isNotEmpty)
+                                    const TextSpan(text: '  ·  '),
+                                  if (album.isNotEmpty) TextSpan(text: album),
+                                ],
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: texto.bodySmall?.copyWith(
+                                color: colorSecundario,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: Espacios.xs),
+                    Text(
+                      textoDuracion,
+                      style: texto.labelSmall?.copyWith(
+                        color: actual
+                            ? (ios ? scheme.primary : scheme.onSecondaryContainer)
+                            : scheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    if (reordenable)
+                      ReorderableDragStartListener(
+                        index: i,
+                        child: SizedBox(
+                          width: 36,
+                          height: 44,
+                          child: Center(
+                            child: Icon(
+                              _icono(
+                                context,
+                                Icons.drag_handle_rounded,
+                                CupertinoIcons.line_horizontal_3,
+                              ),
+                              size: 20,
+                              color: _a(scheme.onSurfaceVariant, 0.75),
+                            ),
+                          ),
+                        ),
+                      )
+                    else
+                      const SizedBox(width: Espacios.sm),
+                  ],
+                ),
+              ),
             ),
-            onTap: () async {
-              final idx = _pistas.indexWhere((e) => e.ruta == pista.ruta);
-              if (idx >= 0) {
-                await _player.seek(Duration.zero, index: idx);
-                _player.play();
-              }
-            },
-            onLongPress: () => _opcionesPista(pista),
           ),
         ),
       ),
