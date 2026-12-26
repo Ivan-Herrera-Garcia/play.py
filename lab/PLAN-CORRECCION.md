@@ -419,8 +419,7 @@ Criterios:
 
 ### 6.5 Deuda técnica de build (Bajo/Medio)
 
-- Seguimiento de plugins que aún aplican KGP (`jni`, `jni_flutter`,
-  `flutter_plugin_android_lifecycle`): cuando publiquen versiones compatibles con
+- Seguimiento de plugins que aún aplican KGP (``audio_session`, `android_file_picker`; `jni`/`jni_flutter` no aplican KGP y `flutter_plugin_android_lifecycle` ya no est̟a en el grafo): cuando publiquen versiones compatibles con
   Kotlin integrado, activar `android.builtInKotlin=true` y eliminar el workaround de
   `:audio_session`; validar con el mismo pipeline.
 - Migrar `_elegirCarpetaInteligente` de `getDirectoryPath()` (deprecado) a
