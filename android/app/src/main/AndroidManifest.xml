@@ -46,9 +46,14 @@
             </intent-filter>
         </service>
 
+        <!-- MediaButtonReceiver no exportado (Lab 1c): el sistema sigue pudiendo
+             entregar botones multimedia vía MediaSession y el PendingIntent de la
+             notificación se entrega con identidad de la app; otras apps ya no
+             pueden enviarle broadcasts explícitos. Revalidar en dispositivo
+             físico con audífonos/Bluetooth al replicar el Lab 1c. -->
         <receiver
             android:name="com.ryanheise.audioservice.MediaButtonReceiver"
-            android:exported="true"
+            android:exported="false"
             tools:ignore="Instantiatable">
             <intent-filter>
                 <action android:name="android.intent.action.MEDIA_BUTTON"/>

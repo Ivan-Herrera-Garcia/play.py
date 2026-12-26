@@ -17,7 +17,8 @@ Plan de trabajo posterior a la ejecución y documentación de los Labs 1–4
 - Estado tras Fase 3.1 (2026-12-25): `AudioService` restringido con
   `android:exported="false"` en el commit `2b1eb0b`; Lab 1b OK (el PoC recibe
   `onConnectionFailed`, sin regresión de reproducción, notificación ni controles del
-  sistema). `MediaButtonReceiver` sigue `exported="true"` según `audio_service 0.18.19`.
+  sistema). `MediaButtonReceiver` se dejó `exported="true"` según `audio_service
+  0.18.19` (luego endurecido en Fase 3.6).
 - Estado tras Fase 3.2 (2026-12-25): portada gigante acotada con
   `artDownscaleWidth/Height = 512` en `JustAudioBackground.init`; el perfilado en
   emulador confirmó que el pico venía de `audio_service` al decodificar el APIC
@@ -32,6 +33,12 @@ Plan de trabajo posterior a la ejecución y documentación de los Labs 1–4
   la carpeta a ruta local y escanea con `Directory.list(recursive)` +
   `READ_MEDIA_AUDIO`, con respaldo a `_seleccionarArchivos()`. Validado en emulador
   API 35 (carpeta local con 2 MP3: cola, caché, reproducción y restauración OK).
+- Estado tras Fase 3.6 (2026-12-26): `MediaButtonReceiver` pasa a
+  `android:exported="false"` (Lab 1c). Validación preliminar en emulador API 35:
+  broadcasts explícitos rechazados (`exported=false` / `not exported`); teclas del
+  sistema, `cmd media_session dispatch` y acción Pausa de la notificación sin
+  regresión. Replicación formal del Lab 1c y prueba con audífonos/Bluetooth reales
+  pendientes.
 
 ---
 
@@ -68,7 +75,7 @@ selección de carpetas.
 | 1 | El repo no compila con Flutter 3.50.4: `compileSdk` 36 < 37 que exige `permission_handler_android 14.2.1` | **Alto** (bloquea todo) | 1 | `compileSdk = 37` explícito en `android/app/build.gradle.kts` |
 | 2 | `file_picker 8.3.7` compila contra SDK 34; su dependencia `flutter_plugin_android_lifecycle 2.0.35` exige 36+ | **Alto** (bloquea build) | 1 | Actualizar `file_picker` a `13.6.3` y adaptar las 2 llamadas en `lib/main.dart` |
 | 3 | `audio_session 0.2.4` no aplica KGP con AGP ≥ 9 porque asume Kotlin integrado, pero `gradle.properties` tiene `android.builtInKotlin=false` | **Alto** (bloquea build) | 1 | Workaround Gradle puntual para `:audio_session` (ver §4.3) |
-| 4 | `AudioService` y `MediaButtonReceiver` exportados (`android:exported="true"`) permiten que otra app controle la reproducción | **Medio** | 3 | Mitigado en Fase 3.1: `AudioService` a `exported="false"` (Lab 1b OK); `MediaButtonReceiver` se mantiene `true` según el plugin |
+| 4 | `AudioService` y `MediaButtonReceiver` exportados (`android:exported="true"`) permiten que otra app controle la reproducción | **Medio** | 3 | Mitigado en Fase 3.1: `AudioService` a `exported="false"` (Lab 1b OK); Fase 3.6: `MediaButtonReceiver` también a `exported="false"` (Lab 1c preliminar, ver §6.1) |
 | 5 | Portada 6000×6000 sube ~+222 MiB de PSS en la lista | **Medio** (crash en equipos con poca RAM) | 3 | Mitigado en Fase 3.2: `artDownscaleWidth/Height = 512` en `JustAudioBackground.init` (el pico era `audio_service` decodificando el APIC completo); validar/guardar miniatura queda como deuda residual |
 | 6 | El build release se firma con la clave debug (`signingConfig = debug`) | **Alto** (distribución) | 3 | Keystore propio fuera del repo + configuración por propiedades/CI |
 | 7 | Herramientas del laboratorio: bootstrap de prefs, `-CleanLocal` borra evidencia, falta de fallback documentado sin `ffmpeg` | **Bajo** | 3 | Mejoras a scripts y README del lab |
@@ -295,17 +302,20 @@ Criterios:
 > Ordenadas por riesgo/impacto. Cada una debe ir en cambio separado y con su propia
 > validación; no mezclarlas con la Fase 1.
 
-### 6.1 Servicio exportado (Lab 1 / Lab 1b) — **Hecho (Fase 3.1, commit `2b1eb0b`)**
+### 6.1 Servicio exportado (Lab 1 / Lab 1b / Lab 1c) — **Hecho (Fases 3.1 y 3.6)**
 
 - **Problema:** `android/app/src/main/AndroidManifest.xml:37-54` declaraba
   `AudioService` y `MediaButtonReceiver` con `android:exported="true"`; cualquier app
   instalada podía conectar al `MediaBrowser` y controlar/leer la sesión.
 - **Decisión:** la app es un reproductor local sin Android Auto ni asistentes; se
-  restringió el servicio. Fuente: `audio_service 0.18.19` documenta `exported="true"`
-  para ambos componentes, por lo que se dejó el `MediaButtonReceiver` como está.
+  restringió el servicio. `audio_service 0.18.19` documenta `exported="true"` para
+  ambos componentes: en Fase 3.1 se dejó el `MediaButtonReceiver` como estaba y en
+  Fase 3.6 se endureció a `exported="false"` (el sistema y el `PendingIntent` de la
+  notificación siguen pudiendo entregar eventos; otras apps ya no pueden enviarle
+  broadcasts explícitos).
 - **Cambio aplicado:** `AudioService` con `android:exported="false"`
-  (`android/app/src/main/AndroidManifest.xml:39-47`, comentario en español);
-  `MediaButtonReceiver` sigue `exported="true"` (`:49-56`).
+  (`android/app/src/main/AndroidManifest.xml`, comentario en español) desde Fase 3.1;
+  `MediaButtonReceiver` con `android:exported="false"` desde Fase 3.6.
 - **Validación (Lab 1b, build debug recompilada, APK 167,404,204 B):**
   - El PoC `lab.playpy.poc` recibió
     `onConnectionFailed: el servicio rechazo la conexion (esperado si exported=false)` y
@@ -318,8 +328,16 @@ Criterios:
 - **Evidencia:** `lab/out/evidence/lab1b-01-poc-rechazo.png`, `lab1b-02-logcat-poc.txt`,
   `lab1b-03-regresion-controles.txt`, `lab1b-04-app-controles.png`,
   `lab1b-05-manifest-merged.txt`; nota en `lab/HALLAZGOS-Y-REPLICACION.md` §3.1.
+- **Fase 3.6 — Lab 1c (2026-12-26, preliminar):** `MediaButtonReceiver` a
+  `exported="false"`. En emulador API 35, broadcasts explícitos desde shell
+  (`ACTION_MEDIA_BUTTON` y `ACTION_NOTIFICATION_DELETE`) quedan
+  `SKIPPED ... exported=false` / `Permission Denial: ... is not exported from uid 10210`;
+  teclas del sistema, `cmd media_session dispatch pause|play` y la acción Pausa de la
+  notificación sin regresión. Replicación formal (PoC propio, `deleteIntent`,
+  audífonos/Bluetooth reales) pendiente; pasos en `lab/README.md` (Lab 1c).
 - **Si se requiere Android Auto/asistentes en el futuro:** reabrir el export con
-  permisos/firma o un servicio separado y repetir Lab 1/1b.
+  permisos/firma o un servicio separado y repetir Lab 1/1b; si se revierte el
+  endurecimiento del `MediaButtonReceiver`, repetir Lab 1c.
 
 ### 6.2 Portada gigante (Lab 3) — **Completado (2026-12-25)**
 
@@ -462,6 +480,7 @@ Criterios:
 | Smoke funcional | Instalar debug en emulador propio; seleccionar archivos y carpeta; reproducir/pausar; reabrir | Flujos OK; cola y estado persisten |
 | Labs 1–4 | `lab/scripts/preflight.ps1`, `inject-queue.ps1`, `inspect-playpy.ps1`, PoC, `make-big-cover.ps1`/fallback | Resultados equivalentes a la línea base documentada |
 | Lab 1b (hecho en Fase 3.1) | PoC contra `AudioService` con `exported="false"` | Conexión rechazada (`onConnectionFailed`) y sin regresión de reproducción, notificación ni controles |
+| Lab 1c (preliminar, Fase 3.6) | `am broadcast` explícito al `MediaButtonReceiver` (no exportado) + regresión de controles | Broadcast `SKIPPED ... exported=false` / `not exported`; reproducción, notificación y controles OK |
 | Lab 3 (tras §6.2) | `inspect-playpy.ps1` con portada gigante | PSS/RSS acotados frente a línea base del mismo build (OK: Native Heap/Ashmem vuelven a niveles de línea base) |
 | Estado git | `git status --short` y `git diff` | Solo archivos previstos; `lab/out` ignorado; sin secretos |
 
@@ -488,8 +507,9 @@ Criterios:
 - **`AudioService` con `exported="false"` (Fase 3.1):** apps externas (Android Auto,
   asistentes, controles de terceros) ya no pueden enlazar al `MediaBrowser`. Es el
   comportamiento buscado; si más adelante se requiere, reabrir con permisos/firma o un
-  servicio separado y repetir Lab 1/1b. El `MediaButtonReceiver` sigue exportado por
-  requisito de `audio_service 0.18.19`; revisar si el plugin cambia esa recomendación.
+  servicio separado y repetir Lab 1/1b. El `MediaButtonReceiver` se endureció a
+  `exported="false"` en Fase 3.6 (Lab 1c preliminar); si el plugin cambia esa
+  recomendación, revisar antes de revertir.
 - **Cambios de datos:** Fase 1 no toca formatos; §6.2 finalmente no cambia
   portadas ni claves de caché (solo `artDownscaleWidth/Height` de `audio_service`),
   así que no requiere versionar ni migrar. Si en el futuro se guardan miniaturas o

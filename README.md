@@ -63,7 +63,7 @@ El repositorio incluye además **`music.py`**, una herramienta en Python para de
 
 2. **Android:**
    * `MainActivity` heredando de `AudioServiceActivity` (`com.ryanheise.audioservice.AudioServiceActivity`).
-   * Permisos (`READ_MEDIA_AUDIO`, `READ_EXTERNAL_STORAGE` hasta Android 12, `WAKE_LOCK`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`) y servicio/receiver de `audio_service` en `android/app/src/main/AndroidManifest.xml`.
+   * Permisos (`READ_MEDIA_AUDIO`, `READ_EXTERNAL_STORAGE` hasta Android 12, `WAKE_LOCK`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`) y servicio/receiver de `audio_service` en `android/app/src/main/AndroidManifest.xml` (`AudioService` y `MediaButtonReceiver` con `android:exported="false"`; ver Lab 1b/1c).
 
 3. **iOS:**
    * Background Mode de audio en `ios/Runner/Info.plist`:

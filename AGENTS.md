@@ -38,7 +38,7 @@
 
 ## Configuración nativa que no debes romper
 
-- `android/.../MainActivity.kt` debe seguir heredando de `AudioServiceActivity` (`com.ryanheise.audioservice`), y `AndroidManifest.xml` conserva permisos (`READ_MEDIA_AUDIO`, `READ_EXTERNAL_STORAGE` maxSdk 32, `WAKE_LOCK`, `FOREGROUND_SERVICE*`) y servicio/receiver de `audio_service`. `MainActivity.kt` también registra el `MethodChannel` `musica_app/dir` (`elegirDirectorio`) para el selector de carpeta SAF; mantén `super.configureFlutterEngine(...)` y el reenvío de `onActivityResult` a `super` para los demás request codes.
+- `android/.../MainActivity.kt` debe seguir heredando de `AudioServiceActivity` (`com.ryanheise.audioservice`), y `AndroidManifest.xml` conserva permisos (`READ_MEDIA_AUDIO`, `READ_EXTERNAL_STORAGE` maxSdk 32, `WAKE_LOCK`, `FOREGROUND_SERVICE*`) y servicio/receiver de `audio_service` (ambos con `android:exported="false"`: `AudioService` desde Lab 1b y `MediaButtonReceiver` desde Lab 1c; no revertir sin repetir el laboratorio). `MainActivity.kt` también registra el `MethodChannel` `musica_app/dir` (`elegirDirectorio`) para el selector de carpeta SAF; mantén `super.configureFlutterEngine(...)` y el reenvío de `onActivityResult` a `super` para los demás request codes.
 - `ios/Runner/Info.plist` requiere `UIBackgroundModes` con `audio`.
 - `main()` inicializa `AudioSession` y `JustAudioBackground.init(...)` antes de `runApp`; el canal de notificación Android es `com.ivan.musica.channel.audio`.
 

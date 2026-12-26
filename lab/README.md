@@ -130,7 +130,7 @@ los booleanos como `<boolean value="...">`, que es lo que lee el plugin Android.
 
 ---
 
-## Lab 1 — PoC MediaBrowser contra el servicio de audio (y mitigación 1b)
+## Lab 1 — PoC MediaBrowser contra el servicio de audio (y mitigaciones 1b/1c)
 
 **Objetivo:** comprobar si una app externa puede enlazar al servicio
 `com.example.musica_app/com.ryanheise.audioservice.AudioService` y leer
@@ -175,6 +175,66 @@ revierte si no es una decisión aprobada.
 
 **Limpieza del PoC:** `adb uninstall lab.playpy.poc` o
 `cleanup.ps1 -UninstallPoc -Yes`.
+
+### Lab 1c — `MediaButtonReceiver` no exportado (endurecimiento 2026-12-26)
+
+**Objetivo:** comprobar que otra app tampoco puede enviar broadcasts explícitos al
+`MediaButtonReceiver` (`ACTION_MEDIA_BUTTON` o `ACTION_NOTIFICATION_DELETE`) y que los
+controles legítimos siguen funcionando.
+
+- **Estado actual (`android/app/src/main/AndroidManifest.xml`):**
+  `com.ryanheise.audioservice.MediaButtonReceiver` tiene `android:exported="false"`.
+  `AudioService` sigue `exported="false"` (Lab 1b).
+- **Motivo:** `audio_service 0.18.19` documenta el receiver con `exported="true"`; con
+  `exported="false"` se cierra el vector de broadcasts explícitos de terceros (botones
+  multimedia a ciegas y cierre de notificación). El sistema y el `PendingIntent` de la
+  notificación pueden seguir entregándole eventos (identidad de la app).
+- **Pendiente de la replicación formal:** probar con el PoC extendido (UID de app de
+  terceros) enviando el broadcast, el descarte de notificación (`deleteIntent`) y
+  audífonos/Bluetooth en un dispositivo físico. En emulador, los botones del sistema
+  van por `MediaSessionManager` y no usan el receiver.
+
+Pasos (build debug propia en emulador/dispositivo propio):
+
+1. Compila e instala la build debug y deja una pista reproduciéndose (Lab 2 o una
+   carpeta local).
+2. Verifica el manifest fusionado del APK:
+
+   ```powershell
+   & aapt2 dump xmltree build\app\outputs\flutter-apk\app-debug.apk --file AndroidManifest.xml |
+     Select-String -Pattern 'MediaButtonReceiver' -Context 0,4
+   ```
+
+   Esperado: `android:exported=false`.
+3. Intenta un broadcast explícito al receiver desde el shell (UID 2000) o desde una app
+   externa propia (p. ej. un botón nuevo en `lab.playpy.poc` que llame `sendBroadcast`
+   al componente `com.example.musica_app/com.ryanheise.audioservice.MediaButtonReceiver`):
+
+   ```powershell
+   & adb -s <serial> shell am broadcast -n com.example.musica_app/com.ryanheise.audioservice.MediaButtonReceiver -a android.intent.action.MEDIA_BUTTON
+   & adb -s <serial> shell am broadcast -n com.example.musica_app/com.ryanheise.audioservice.MediaButtonReceiver -a com.ryanheise.audioservice.intent.action.ACTION_NOTIFICATION_DELETE
+   ```
+
+   - Esperado en `adb shell dumpsys activity broadcasts history`:
+     `SKIPPED ... exported=false` o `Permission Denial: ... is not exported from uid ...`;
+     la notificación y la reproducción no cambian.
+   - Antes (línea base con `exported="true"`): el broadcast se entregaba.
+4. **Regresión:** `input keyevent KEYCODE_MEDIA_PAUSE`/`KEYCODE_MEDIA_PLAY`,
+   `cmd media_session dispatch pause|play` y la acción Pausa/Play de la notificación
+   deben seguir alternando `PlaybackState` (`PLAYING`/`PAUSED`); la notificación
+   (`channel=com.ivan.musica.channel.audio`) sigue presente.
+5. **Repetir Lab 1b** (PoC MediaBrowser) para confirmar que el servicio sigue
+   rechazando la conexión.
+
+**Evidencia esperada:** manifest fusionado (extracto), salida de
+`dumpsys activity broadcasts history` con el rechazo, `dumpsys media_session`
+antes/después de las teclas/acción de notificación y nota de la prueba con
+audífonos/Bluetooth reales.
+
+**Nota:** validación preliminar del 2026-12-26 en emulador API 35: el broadcast quedó
+`SKIPPED ... exported=false` / `Permission Denial ... is not exported from uid 10210`
+y teclas, `cmd media_session dispatch` y acción Pausa de la notificación siguieron
+funcionando; detalle en `lab/HALLAZGOS-Y-REPLICACION.md` §3.1.
 
 ---
 
