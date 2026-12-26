@@ -1,0 +1,359 @@
+# Laboratorio de seguridad — Play.py
+
+Laboratorio **reproducible y de solo laboratorio** para observar, en una build **debug
+propia** de Play.py (`com.example.musica_app`), cuatro comportamientos relacionados con
+el componente de audio y el almacenamiento local:
+
+1. Un cliente externo (`MediaBrowser`) puede enlazar al `AudioService` exportado y
+   controlar la reproducción.
+2. La cola de reproducción puede alterarse modificando `FlutterSharedPreferences.xml`
+   mediante `run-as` (posible solo en builds debug).
+3. Un MP3 de prueba con una carátula PNG gigante incrustada permite medir el impacto en
+   el escaneo de metadatos y la memoria.
+4. El APK release de este repo se firma con la clave debug; se verifica con `apksigner`.
+
+Todo el material del laboratorio vive en `lab/` y no modifica la app por sí mismo. La
+corrección de compilación de la **Fase 1** (rama `fix/build-flutter-3.50.4`, commit
+`dcc12b3`) sí tocó `android/app/build.gradle.kts`, `android/build.gradle.kts`,
+`pubspec.yaml`/`pubspec.lock`, `lib/main.dart` y
+`macos/Flutter/GeneratedPluginRegistrant.swift`; los Labs 1–4 se revalidaron con la build
+compilada directamente desde ese commit (ver `HALLAZGOS-Y-REPLICACION.md` §2.5 y §3).
+
+---
+
+## Alcance y ética
+
+- **Solo dispositivo o emulador propio**, con una build de Play.py compilada por ti en
+  **debug** (`flutter run`).
+- **No uses una biblioteca real** ni datos personales. Usa archivos de prueba generados
+  por el laboratorio (`tone.mp3`, `big_cover.mp3`) o un MP3 sin información sensible.
+- El PoC `lab/poc-mediabrowser` no debe apuntar a apps de terceros ni a servicios que no
+  sean tuyos.
+- Los scripts usan `adb`, `run-as`, `monkey` y modifican preferencias/archivos **solo** de
+  la app indicada por `-Package`. No los ejecutes contra un dispositivo ajeno.
+- Las evidencias pueden contener rutas y metadatos: **sanitízalas** antes de compartirlas
+  (ver `docs/evidence-template.md`). `lab/out/` está ignorado por git.
+- El cambio `android:exported="false"` del Lab 1b es una práctica sobre una copia
+  temporal; si lo aplicas para comprobar la mitigación, revierte el manifest después y
+  evalúa antes cualquier impacto en clientes legítimos (Android Auto, asistentes, etc.).
+
+---
+
+## Requisitos
+
+| Herramienta | Para qué | Notas |
+|---|---|---|
+| Windows PowerShell 5.1 | Ejecutar `lab/scripts/*.ps1` | Scripts solo ASCII; `$LASTEXITCODE` verificado en cada llamada nativa |
+| `adb` (Android SDK Platform-Tools) | Todo el laboratorio | Se autodetecta en `PATH`, `ANDROID_HOME`, `ANDROID_SDK_ROOT` o `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe` |
+| Android Studio + JDK 17+ | Compilar/ejecutar el PoC y la app | El PoC usa AGP `9.3.1` y Gradle `9.5.0-all`; `compileSdk`/`targetSdk` 36 |
+| Flutter **3.50.4** (Dart 3.14.4) o compatible con `sdk: ^3.14.3` | Compilar Play.py | `environment: sdk: ^3.14.3`; `flutter pub get`; validado con 3.50.4 |
+| Android SDK Platform 37 instalada | Compilar la app | `android/app/build.gradle.kts` fija `compileSdk = 37` (Fase 1); el PoC usa 36 |
+| Emulador Android (recomendado) o dispositivo propio | Ejecutar app y PoC | Emulador con **snapshot limpio** antes de empezar |
+| `ffmpeg` con `libmp3lame` | Lab 3 (opcional) | `sine`, `color`, `libmp3lame`, `-id3v2_version 3` |
+| `apksigner` (Android SDK Build-Tools) | Lab 4 | Se busca en `PATH` o en `build-tools` del SDK |
+| Gradle 9.5+ (opcional) | Fallback del PoC | Android Studio puede descargar la distribución del wrapper |
+
+Todos los scripts aceptan `-Package` (por defecto `com.example.musica_app`) y `-Serial`
+(si se omite, usa `ANDROID_SERIAL` o el único dispositivo en estado `device`). Si hay
+varios dispositivos conectados debes indicar `-Serial`.
+
+---
+
+## Preparación del entorno
+
+1. **Crea o elige un emulador propio** (recomendado) con Android reciente (API 35/36),
+   imagen x86_64/arm64 según tu host, y guarda un **snapshot limpio** llamado por ejemplo
+   `lab-limpio`. Si usas un dispositivo físico, asume que el laboratorio modificará
+   preferencias y archivos de la app de prueba.
+2. Instala/actualiza dependencias de Flutter desde la raíz del repo:
+
+   ```powershell
+   flutter pub get
+   flutter devices
+   ```
+
+3. Prepara un MP3 de prueba **propio** en el dispositivo (puedes generarlo con el Lab 3
+   o usar cualquier MP3 de prueba):
+
+   ```powershell
+   adb -s <serial> push .\lab\out\big-cover\tone.mp3 /sdcard/Download/PlayPyLab/tone.mp3
+   ```
+
+4. Compila y ejecuta Play.py en **debug**:
+
+   ```powershell
+   flutter run -d <serial>
+   ```
+
+   En la app, concede permiso de audio si lo pide, **reproduce una pista local** y pausa.
+   Esto crea `shared_prefs/FlutterSharedPreferences.xml` y el directorio `files/`, que
+   los Labs 2 y 3 necesitan.
+
+5. Verifica herramientas y línea base:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\lab\scripts\preflight.ps1
+   powershell -ExecutionPolicy Bypass -File .\lab\scripts\inspect-playpy.ps1
+   ```
+
+   `preflight.ps1` es de solo lectura y reporta adb, dispositivos, SDK, ffmpeg, java,
+   gradle, flutter y apksigner. `inspect-playpy.ps1` también es de solo lectura y muestra
+   versión/flags/`codePath` del paquete, `shared_prefs` vía `run-as`, `files/`,
+   conteo de `files/portadas`, `TOTAL PSS/RSS`, `media_session` y la firma del APK release
+   si existe.
+
+### Scripts disponibles
+
+| Script | Tipo | Resumen |
+|---|---|---|
+| `lab/scripts/_common.ps1` | Librería | Autodetección de `adb`, SDK, serial, `apksigner`; helpers de ejecución |
+| `lab/scripts/preflight.ps1` | Solo lectura | Reporte de herramientas y dispositivos |
+| `lab/scripts/inspect-playpy.ps1` | Solo lectura | Inspección de la app, memoria, sesión de medios y firma del APK |
+| `lab/scripts/make-big-cover.ps1` | Local | Genera `tone.mp3`, `cover_<size>.png` y `big_cover.mp3` con ffmpeg |
+| `lab/scripts/inject-queue.ps1` | Modifica la app debug | Respalda preferencias e inyecta una cola de una pista |
+| `lab/scripts/cleanup.ps1` | Limpieza | Restaura respaldo, borra archivos del lab y opcionalmente desinstala/limpia |
+
+`inject-queue.ps1` y `cleanup.ps1` piden confirmación salvo que pases `-Yes`.
+
+### Nota sobre el formato de `List<String>` en `shared_preferences`
+
+En `shared_preferences_android` 2.5.x (el bloqueado en `pubspec.lock`), una lista se
+guarda como el prefijo fijo `VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu` seguido de `!` y
+el **JSON compacto** de la lista. Versiones antiguas usaban el mismo prefijo seguido de
+`base64(JSON)`. `inject-queue.ps1` detecta si la clave `flutter.cola_rutas_audio` ya
+existente usa el formato antiguo `prefijo + base64(JSON)` y lo respeta; en caso contrario
+escribe el formato actual `prefijo + ! + JSON`. Los enteros se escriben como `<long>` y
+los booleanos como `<boolean value="...">`, que es lo que lee el plugin Android.
+
+---
+
+## Lab 1 — PoC MediaBrowser contra el servicio exportado
+
+**Objetivo:** comprobar que una app externa puede enlazar al servicio
+`com.example.musica_app/com.ryanheise.audioservice.AudioService` (declarado
+`android:exported="true"` en el manifest actual con filtro
+`android.media.browse.MediaBrowserService`) y leer metadatos/estado, además de pausar.
+
+1. Abre `lab/poc-mediabrowser` en Android Studio (ver su `README.md`, incluido plan B si
+   el proyecto mínimo no sincroniza).
+2. Ejecútalo en el mismo emulador/dispositivo con Play.py debug abierta y una pista
+   cargada.
+3. Deja corriendo el log:
+
+   ```powershell
+   adb -s <serial> logcat -s PlayPyLab:I
+   ```
+
+4. En el PoC pulsa **Conectar** (paquete por defecto `com.example.musica_app`). Deberías
+   ver `onConnected`, `Root ID`, `MediaController registrado en Handler main`, el título,
+   artista, álbum y el `PlaybackState`.
+5. Pulsa **Pausa** y verifica que la reproducción de Play.py se pausa y el estado cambia
+   (por ejemplo `PLAYING` → `PAUSED`). Prueba también **Play**, **Siguiente** y **Anterior**.
+6. Pulsa **Desconectar** o cierra el PoC (`onDestroy` desconecta).
+
+**Evidencia esperada:** captura del PoC mostrando metadatos y estado, y el `logcat` con
+las líneas de `PlayPyLab`. Anota si los controles de transporte tuvieron efecto en la
+notificación de Play.py.
+
+**Mitigación opcional (1b):** en una copia desechable/rama temporal, cambia el servicio
+`AudioService` a `android:exported="false"`, recompila la build debug e intenta conectar
+de nuevo desde el PoC. Se espera `onConnectionFailed` o `SecurityException` con
+`Not allowed to bind to service ...`. Documenta el resultado y **revierte** el cambio.
+No dejes esa modificación aplicada en la app real.
+
+**Limpieza del PoC:** `adb uninstall lab.playpy.poc` o
+`cleanup.ps1 -UninstallPoc -Yes`.
+
+---
+
+## Lab 2 — Inyección de cola mediante `shared_prefs`
+
+**Objetivo:** con una build debug propia (paquete depurable, `run-as` disponible),
+inyectar una cola de una sola pista modificando `FlutterSharedPreferences.xml` y
+observar cómo la app la adopta al arrancar.
+
+Requisitos previos: app debug instalada, abierta al menos una vez y con una pista
+reproducida para que exista `shared_prefs/FlutterSharedPreferences.xml`. En un dispositivo
+recién limpiado (`pm clear`) ese XML no existe hasta guardar una cola; crea un `<map />`
+inicial con `run-as` como se describe en `HALLAZGOS-Y-REPLICACION.md` §4.6.
+
+1. Elige un MP3 de prueba (por ejemplo `lab/out/big-cover/tone.mp3` tras ejecutar el
+   generador del Lab 3, o cualquier MP3 sin datos personales).
+2. Ejecuta la inyección:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\lab\scripts\inject-queue.ps1 -Mp3 .\lab\out\big-cover\tone.mp3
+   ```
+
+   Añade `-Yes` para omitir la confirmación, `-Serial <serial>` si hay varios
+   dispositivos y `-Package <pkg>` si tu build usa otro identificador.
+
+3. Qué hace el script:
+   - Verifica `run-as` (falla si la app no es debug) y que exista
+     `shared_prefs/FlutterSharedPreferences.xml`.
+   - Fuerza la detención (`am force-stop`) de la app.
+   - Respalda el XML crudo en `lab/out/backups/<timestamp>/FlutterSharedPreferences.xml`
+     usando `cmd /c` para preservar los bytes.
+   - Copia el MP3 a `/data/local/tmp/playpy_lab.mp3` y con `run-as` lo deja en
+     `files/playpy_lab.mp3`.
+   - Edita el XML con `System.Xml`/`XmlWriter` (UTF-8 sin BOM) y fija:
+     - `flutter.cola_rutas_audio` → lista con `["/data/data/<pkg>/files/playpy_lab.mp3"]`
+       (codificada según el formato detectado, ver nota anterior),
+     - `flutter.titulo_biblioteca_audio` → `PlayPy Lab`,
+     - `flutter.rep_indice` → `0`,
+     - `flutter.rep_posicion_ms` → `0`,
+     - `flutter.rep_aleatorio` → `false`,
+     - `flutter.rep_repetir` → `0`.
+   - Sube el XML resultante a `/data/local/tmp/playpy_prefs.xml`, lo copia con `run-as`
+     a `shared_prefs/FlutterSharedPreferences.xml` mediante `cat >`, verifica y limpia
+     los temporales de `/data/local/tmp`.
+   - Lanza la app con `monkey` e imprime la ruta del respaldo y el comando de restauración.
+
+4. Verifica en la app: el título debe decir `PlayPy Lab`, la cola debe contener la pista
+   copiada y debe poder reproducirse. Comprueba también con:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\lab\scripts\inspect-playpy.ps1
+   ```
+
+   Debes ver `files/playpy_lab.mp3` en `files/` y la sesión de medios con la pista.
+
+5. **Restaura** cuando termines (guarda antes la ruta impresa por el script):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\lab\scripts\cleanup.ps1 -PrefsBackup .\lab\out\backups\<timestamp> -Yes
+   ```
+
+**Evidencia esperada:** ruta del respaldo, resultado de `inspect-playpy.ps1` antes y
+después, captura de la app con `PlayPy Lab`. No compartas el XML crudo sin sanitizar.
+
+---
+
+## Lab 3 — MP3 con carátula gigante
+
+**Objetivo:** observar el costo de procesar metadatos/portadas cuando un MP3 incluye una
+imagen PNG enorme en el tag APIC (por ejemplo 6000×6000).
+
+1. Genera los archivos (requiere `ffmpeg` en `PATH`):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\lab\scripts\make-big-cover.ps1 -Size 6000 -Force
+   ```
+
+   Salida por defecto en `lab/out/big-cover/`:
+   - `tone.mp3`: tono de 10 s a 440 Hz, MP3 128 kbps (`libmp3lame`),
+   - `cover_6000.png`: PNG sólido rojo de 6000×6000,
+   - `big_cover.mp3`: `tone.mp3` con la carátula incrustada como APIC
+     (`-c copy -id3v2_version 3`).
+
+   El script imprime el tamaño de cada archivo. Usa `-OutDir <ruta>` para cambiarlo.
+
+2. Toma una línea base de memoria con la app en ejecución (idealmente con la pista
+   original o tras restaurar el respaldo) y anota el resultado de
+   `inspect-playpy.ps1` (líneas `TOTAL PSS` / `TOTAL RSS`).
+3. Introduce el MP3 grande en el laboratorio, por ejemplo inyectándolo como única pista:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\lab\scripts\inject-queue.ps1 -Mp3 .\lab\out\big-cover\big_cover.mp3 -Yes
+   ```
+
+   Alternativa: cópialo a `/sdcard/Download/PlayPyLab/big_cover.mp3` y selecciónalo
+   desde la app (necesitarás restaurar la cola original al final).
+4. Abre Play.py (el script `inject-queue` ya la lanza), observa el tiempo de carga/escaneo,
+   posibles cuelgues o ANR y vuelve a ejecutar `inspect-playpy.ps1`. Puedes mirar el
+   logcat general (`adb logcat -d`) o el Profiler de Android Studio para ver el pico de
+   memoria/CPU.
+5. Registra lo observado: aumento de PSS/RSS, latencia, frames perdidos o cierre. El
+   resultado puede variar según el dispositivo; lo importante es documentar la medición
+   y el hash del archivo (`Get-FileHash .\lab\out\big-cover\big_cover.mp3`).
+6. Restaura las preferencias originales con `cleanup.ps1 -PrefsBackup ... -Yes`.
+
+**Evidencia esperada:** tamaños de los archivos, hash de `big_cover.mp3`, salida de
+`inspect-playpy.ps1` antes/después (`TOTAL PSS`/`TOTAL RSS`), y si aplica captura de
+ANR/logcat o del Profiler.
+
+---
+
+## Lab 4 — Firma debug del APK release
+
+**Objetivo:** verificar que el APK release generado por el proyecto se firma con la clave
+debug porque `android/app/build.gradle.kts` usa `signingConfigs.getByName("debug")` en
+`buildTypes.release` (no es una configuración apta para distribución real).
+
+1. Genera el APK release (desde la raíz del repo):
+
+   ```powershell
+   flutter build apk --release
+   ```
+
+2. Ejecuta la inspección:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\lab\scripts\inspect-playpy.ps1
+   ```
+
+   La sección **Firma del APK release** usa
+   `apksigner verify --print-certs build\app\outputs\flutter-apk\app-release.apk`
+   (el `apksigner` se localiza en el `PATH` o en las Build-Tools del SDK).
+
+3. Resultado esperado: el certificado del firmante muestra
+   `CN=Android Debug` (el script lo marca con `[OK]`). Si aparece otro CN, o si falta
+   `apksigner`/el APK, anota la causa y revisa `preflight.ps1`.
+
+**Evidencia esperada:** salida de `apksigner` con el DN del certificado y el tamaño del
+APK. Explica por qué firmar un release con la clave debug es un riesgo si se distribuye.
+
+---
+
+## Evidencia a capturar
+
+Usa `lab/docs/evidence-template.md` como base. Como mínimo captura:
+
+- Contexto: fecha, commit, emulador/dispositivo (serial sanitizado), versión de Android,
+  build debug, versión de la app y salida resumida de `preflight.ps1`.
+- Lab 1: logcat `PlayPyLab`, captura de metadatos/estado, efecto de pausa; si haces 1b,
+  mensaje de fallo tras `exported="false"`.
+- Lab 2: ruta del respaldo, `inspect-playpy.ps1` antes/después (secciones `shared_prefs`,
+  `files/`, `portadas`), captura de la app con `PlayPy Lab`.
+- Lab 3: tamaños y hash de `big_cover.mp3`, `TOTAL PSS/RSS` antes/después y observaciones.
+- Lab 4: salida de `apksigner` con `CN=Android Debug`.
+
+Sanitiza siempre: sin serial real, sin rutas de usuario, sin pistas de una biblioteca
+real, sin capturas de notificaciones personales. Guarda evidencia en `lab/out/` (ignorado
+por git) y copia solo lo sanitizado si necesitas compartirla.
+
+---
+
+## Limpieza
+
+1. Si inyectaste una cola, restaura primero el respaldo (usa la ruta que imprimió
+   `inject-queue.ps1`):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\lab\scripts\cleanup.ps1 -PrefsBackup .\lab\out\backups\<timestamp> -Yes
+   ```
+
+2. Limpieza completa del dispositivo y de archivos locales (después de guardar la
+   evidencia que necesites fuera de `lab/out/`):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\lab\scripts\cleanup.ps1 -UninstallPoc -CleanLocal -Yes
+   ```
+
+   Esto fuerza la detención de la app, borra `files/playpy_lab.mp3`, los temporales
+   `/data/local/tmp/playpy_*` y `/sdcard/Download/PlayPyLab`, desinstala
+   `lab.playpy.poc` si existe y elimina `lab/out/` local.
+
+3. Restaura el snapshot limpio del emulador (o desinstala Play.py debug si ya no la
+   necesitas) y verifica que no queden archivos de laboratorio:
+
+   ```powershell
+   adb -s <serial> shell ls /data/local/tmp
+   adb -s <serial> shell ls /sdcard/Download
+   ```
+
+4. Si solo quieres borrar los archivos locales generados por el laboratorio (por ejemplo,
+   después de desconectar el dispositivo), ejecuta `cleanup.ps1 -CleanLocal -Yes`. Con un
+   dispositivo conectado, `cleanup.ps1` también ejecuta la limpieza de archivos del
+   laboratorio en ese dispositivo (fuerza-parada, `files/playpy_lab.mp3`,
+   `/data/local/tmp/playpy_*` y `/sdcard/Download/PlayPyLab`).

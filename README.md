@@ -30,7 +30,7 @@ El repositorio incluye además **`music.py`**, una herramienta en Python para de
 * La cola es persistente (`SharedPreferences`).
 
 ### Selección de música
-* **Flujo híbrido:** intenta escanear una carpeta completa con `FilePicker.platform.getDirectoryPath()` + `Directory.list()` y cae a selección múltiple (`pickFiles`) cuando la plataforma restringe el escaneo directo.
+* **Flujo híbrido:** intenta escanear una carpeta completa con `FilePicker.getDirectoryPath()` + `Directory.list()` y cae a selección múltiple (`FilePicker.pickFiles`) cuando la plataforma restringe el escaneo directo.
 
 ### Interfaz
 * **iPhone:** estilo *glass* (desenfoque, translúcidos y bordes de luz), íconos Cupertino y scroll con rebote.
@@ -44,7 +44,7 @@ El repositorio incluye además **`music.py`**, una herramienta en Python para de
 * `just_audio_background` (`^0.0.1-beta.17`)
 * `audio_session`
 * `audio_metadata_reader`
-* `file_picker` (`^8.1.2`)
+* `file_picker` (`^13.6.3`)
 * `permission_handler` (`^13.1.1`)
 * `shared_preferences` (`^2.5.6`)
 * `path` (`^1.9.1`) y `path_provider` (`^2.1.5`)
@@ -73,6 +73,9 @@ El repositorio incluye además **`music.py`**, una herramienta en Python para de
          <string>audio</string>
      </array>
      ```
+
+4. **Compilación:** Flutter **3.50.4** (Dart 3.14.4) y Android SDK Platform **37**
+   (`compileSdk = 37` en `android/app/build.gradle.kts`).
 
 ## Instalación y ejecución
 

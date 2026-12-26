@@ -1,0 +1,7 @@
+out/
+poc-mediabrowser/.gradle/
+poc-mediabrowser/build/
+poc-mediabrowser/app/build/
+poc-mediabrowser/local.properties
+.idea/
+*.iml
