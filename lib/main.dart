@@ -1219,9 +1219,31 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   void _aviso(String msg, {bool abrirAjustes = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
+    final scheme = Theme.of(context).colorScheme;
+    final texto = Theme.of(context).textTheme;
+    final mensajero = ScaffoldMessenger.of(context);
+    mensajero.hideCurrentSnackBar();
+    mensajero.showSnackBar(
       SnackBar(
-        content: Text(msg),
+        content: Row(
+          children: [
+            Icon(
+              _icono(context, Icons.info_rounded, CupertinoIcons.info_circle),
+              size: 20,
+              color: scheme.onInverseSurface,
+            ),
+            const SizedBox(width: Espacios.sm),
+            Expanded(
+              child: Text(
+                msg,
+                style: texto.bodyMedium?.copyWith(
+                  color: scheme.onInverseSurface,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+        ),
         action: abrirAjustes
             ? SnackBarAction(label: 'Ajustes', onPressed: openAppSettings)
             : null,
@@ -1665,57 +1687,186 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }) {
     final ios = _ios(context);
     final scheme = Theme.of(context).colorScheme;
+    final oscuro = Theme.of(context).brightness == Brightness.dark;
 
     return showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
       elevation: 0,
+      barrierColor: _a(scheme.scrim, oscuro ? 0.55 : 0.28),
       builder: (ctx) {
+        final tema = Theme.of(ctx);
+        final texto = tema.textTheme;
+
         final lista = Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            Padding(
+              padding: const EdgeInsets.only(
+                top: Espacios.sm,
+                bottom: Espacios.xs,
+              ),
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: _a(scheme.onSurfaceVariant, 0.35),
+                  borderRadius: BorderRadius.circular(Radios.pastilla),
+                ),
+              ),
+            ),
             if (titulo != null)
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-                child: Text(
-                  titulo,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(ctx).textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
+                padding: const EdgeInsets.fromLTRB(
+                  Espacios.lg,
+                  Espacios.xxs,
+                  Espacios.lg,
+                  Espacios.sm,
+                ),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    titulo,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: texto.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ),
             for (final o in opciones)
-              ListTile(
-                leading: Icon(
-                  _icono(ctx, o.material, o.cupertino),
-                  color: o.destructiva ? scheme.error : null,
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: Espacios.xs,
+                  vertical: 2,
                 ),
-                title: Text(
-                  o.texto,
-                  style: TextStyle(color: o.destructiva ? scheme.error : null),
+                child: ListTile(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(Radios.md),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: Espacios.sm,
+                    vertical: 2,
+                  ),
+                  leading: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: o.destructiva
+                          ? scheme.errorContainer
+                          : _a(scheme.primary, oscuro ? 0.22 : 0.12),
+                      borderRadius: BorderRadius.circular(Radios.sm),
+                    ),
+                    child: Icon(
+                      _icono(ctx, o.material, o.cupertino),
+                      size: 20,
+                      color: o.destructiva
+                          ? scheme.onErrorContainer
+                          : scheme.primary,
+                    ),
+                  ),
+                  title: Text(
+                    o.texto,
+                    style: texto.bodyLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: o.destructiva ? scheme.error : scheme.onSurface,
+                    ),
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    o.alElegir();
+                  },
                 ),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  o.alElegir();
-                },
               ),
-            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                Espacios.xs,
+                Espacios.xs,
+                Espacios.xs,
+                0,
+              ),
+              child: SizedBox(
+                width: double.infinity,
+                child: TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 48),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(Radios.md),
+                    ),
+                    foregroundColor: scheme.onSurfaceVariant,
+                    textStyle: texto.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  child: const Text('Cancelar'),
+                ),
+              ),
+            ),
+            const SizedBox(height: Espacios.xs),
           ],
         );
 
+        final Widget hoja;
+        if (ios) {
+          hoja = DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(Radios.xxl),
+              boxShadow: [
+                BoxShadow(
+                  color: _a(scheme.shadow, oscuro ? 0.45 : 0.14),
+                  blurRadius: 28,
+                  offset: const Offset(0, 12),
+                ),
+              ],
+            ),
+            child: GlassBox(
+              radius: Radios.xxl,
+              blur: Cristal.blurPanel,
+              padding: const EdgeInsets.only(bottom: Espacios.xxs),
+              child: lista,
+            ),
+          );
+        } else {
+          hoja = DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(Radios.xxl),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [scheme.surfaceContainerHigh, scheme.surfaceContainer],
+              ),
+              border: Border.all(
+                color: _a(scheme.outlineVariant, oscuro ? 0.45 : 0.65),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: _a(scheme.shadow, oscuro ? 0.45 : 0.16),
+                  blurRadius: 28,
+                  offset: const Offset(0, 12),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(Radios.xxl),
+              child: Material(
+                type: MaterialType.transparency,
+                child: lista,
+              ),
+            ),
+          );
+        }
+
         return SafeArea(
           child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: ios
-                ? GlassBox(radius: 28, blur: 30, child: lista)
-                : Material(
-                    color: scheme.surfaceContainerHigh,
-                    borderRadius: BorderRadius.circular(28),
-                    clipBehavior: Clip.antiAlias,
-                    child: lista,
-                  ),
+            padding: const EdgeInsets.fromLTRB(
+              Espacios.sm,
+              0,
+              Espacios.sm,
+              Espacios.sm,
+            ),
+            child: hoja,
           ),
         );
       },
