@@ -32,6 +32,8 @@ Future<void> main() async {
     androidNotificationChannelId: 'com.ivan.musica.channel.audio',
     androidNotificationChannelName: 'Reproducción de música',
     androidNotificationOngoing: true,
+    artDownscaleWidth: _kPortadaAudioPx,
+    artDownscaleHeight: _kPortadaAudioPx,
   );
   runApp(const MusicaApp());
 }
@@ -356,6 +358,12 @@ const _kCacheMetaArchivo = 'metadatos_cache_v1.json';
 
 const _kPortadaAsset = 'assets/cover_default.png';
 const _kPortadaCacheNombre = 'cover_default_v1.png';
+
+// Lado máximo (px) con el que audio_service decodifica la carátula para la
+// notificación y la sesión de medios. Sin límite, un APIC de 6000×6000 se
+// decodifica completo (~140 MB por bitmap); con 512 usa inSampleSize potencia
+// de dos (~750×750), suficiente para notificación y pantalla de bloqueo.
+const _kPortadaAudioPx = 512;
 
 // Espacio que ocupa el panel flotante al final de la lista.
 const _kAlturaPanel = 280.0;

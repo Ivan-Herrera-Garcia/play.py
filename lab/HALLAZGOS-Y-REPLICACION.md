@@ -2,8 +2,8 @@
 
 Documento de trabajo del laboratorio. Resume **qué se encontró** al ejecutar los Labs 1–4,
 **cómo se ejecutaron**, **cómo puede replicarlos otra persona** y **el estado tras la
-Fase 1 (compilación), la Fase 2 (revalidación) y la Fase 3.1 (mitigación del servicio
-exportado)**.
+Fase 1 (compilación), la Fase 2 (revalidación), la Fase 3.1 (mitigación del servicio
+exportado) y la Fase 3.2 (corrección de la portada gigante del Lab 3)**.
 
 - Ejecución inicial: 2026-12-25 sobre `38bd2e33aadbabc49a0ea9c507f2b6bef2f23b0e`
   (evidencia base en `lab/out/evidence-lineabase-20261225/`)
@@ -12,6 +12,9 @@ exportado)**.
   (evidencia nueva en `lab/out/evidence/`)
 - Revalidación Fase 3.1 / Lab 1b: 2026-12-25 sobre `2b1eb0b`
   (`fix(android): restringir AudioService a clientes internos`), evidencia `lab1b-*` en
+  `lab/out/evidence/`
+- Perfilado y corrección Fase 3.2 / Lab 3: 2026-12-25 sobre `2b1eb0b` y build debug con
+  `artDownscaleWidth/Height = 512`, evidencia `10-lab3b-*` a `13-lab3e-*` en
   `lab/out/evidence/`
 - Paquete objetivo: `com.example.musica_app`
 - Build usada en los Labs 1–3: APK **debug** propia (paquete `DEBUGGABLE`)
@@ -22,8 +25,9 @@ exportado)**.
 > `pubspec.yaml`, `pubspec.lock`, `lib/main.dart` y
 > `macos/Flutter/GeneratedPluginRegistrant.swift`). `lab/` quedó versionado en `1e90b64`
 > y `1d6ea57` (`AGENTS.md` sigue sin versionar). De la Fase 3: §6.1 servicio exportado
-> aplicado en `2b1eb0b` (Lab 1b OK) y §6.4 scripts completado; quedan §6.2 portada
-> gigante y §6.3 firma release (diferida mientras la app siga en pruebas).
+> aplicado en `2b1eb0b` (Lab 1b OK), §6.4 scripts completado y §6.2 portada gigante
+> corregida con `artDownscaleWidth/Height = 512` (ver §3.3); queda §6.3 firma release
+> (diferida mientras la app siga en pruebas).
 
 ---
 
@@ -39,6 +43,7 @@ ejecución inicial sobre `38bd2e3` quedó documentada en el respaldo de evidenci
 | **1b. Mitigación del servicio** | **OK (Fase 3.1, `2b1eb0b`).** Con `AudioService` `android:exported="false"`, el PoC recibe `onConnectionFailed` y no ve la sesión; reproducción, notificación y controles del sistema siguen funcionando. `MediaButtonReceiver` permanece `exported="true"`. | `lab1b-01-poc-rechazo.png`, `lab1b-02-logcat-poc.txt`, `lab1b-03-regresion-controles.txt`, `lab1b-04-app-controles.png`, `lab1b-05-manifest-merged.txt` |
 | **2. Inyección de cola por `shared_prefs`** | **OK** tras crear un `shared_prefs/FlutterSharedPreferences.xml` inicial (`<map />`) con `run-as`. La app mostró `PlayPy Lab · 1 canciones` y la pista `playpy_lab`; el formato vigente de lista (`prefijo + ! + JSON`) funcionó. PSS 334,764 KB / RSS 436,756 KB. | `01-lab2-queue.png`, `02-inspect-after-inject.txt` |
 | **3. MP3 con carátula 6000×6000** | **OK**, con activos equivalentes generados sin `ffmpeg`. La memoria subió de **PSS 334,764 KB** a **PSS 590,980 KB** (y 574,344 KB tras tocar la pista): **+256,216 KB (~250 MiB) de PSS** contra la línea base de la misma corrida. | `06-lab3-big-cover.png`, `07-lab3-inspect-after-big-cover.txt`, `08-lab3-inspect-after-play.txt`, `08-lab3-after-play.png` |
+| **3b. Corrección de portada gigante (Fase 3.2)** | **OK.** El perfilado mostró que el pico lo causaba `audio_service` decodificando el APIC 6000×6000 completo (dos mapeos ashmem de ~140,628 KB); con `artDownscaleWidth/Height = 512` bajan a ~2,200 KB y Native Heap/Ashmem vuelven a niveles de línea base. | `10-lab3b-baseline-meminfo.txt`, `11-lab3c-bigcover-list-meminfo.txt`, `12-lab3d-diag-ui-sin-portada-meminfo.txt`, `13-lab3e-fix-portada-512-meminfo.txt`, `13-lab3e-fix-pausa-meminfo.txt`, `13-lab3e-fix-regresion.txt` |
 | **4. Firma debug del release** | **OK.** El APK release del repo (53,040,069 B) sigue firmado con `C=US, O=Android, CN=Android Debug` (deuda de Fase 3). | `09-lab4-inspect-release-signature.txt` |
 
 ### Bloqueos y avisos principales
@@ -349,6 +354,48 @@ Verificación de la Fase 1 (misma máquina/emulador de los Labs):
   cabecera (el `dur` de metadatos fue 26017 ms). Fue suficiente para el escenario de
   portada, pero no es un archivo de audio "limpio" de producción; el generador previsto
   sigue siendo `make-big-cover.ps1` con `ffmpeg`.
+- **Perfilado y corrección (Fase 3.2, 2026-12-25):** build debug `2b1eb0b` y luego
+  build debug con el cambio, mismo `big_cover.mp3`, emulador `Pixel_9` API 35.
+  - Línea base sin portada (`tone60-fixed.mp3`): Native Heap Alloc 31,751 KB,
+    Ashmem PSS 20 KB, TOTAL PSS 319,371 KB (`10-lab3b-baseline-meminfo.txt`).
+  - Con `big_cover.mp3` visible en la lista y pausada: Native Heap Alloc 196,147 KB,
+    Ashmem PSS 176,151 KB, TOTAL PSS 534,532 KB, SwapPss 195,314 KB
+    (`11-lab3c-bigcover-list.png`, `11-lab3c-bigcover-list-meminfo.txt`).
+  - **Aislamiento:** build temporal con `_caratula` sin `Image.file`
+    (`12-lab3d-diag-ui-sin-portada.png`, sin píxeles de la portada): el pico siguió
+    (Native Heap Alloc 194,803 KB, Ashmem PSS 194,501 KB, TOTAL PSS 590,540 KB) y
+    `/proc/<pid>/maps` mostró **dos** mapeos `/dev/ashmem/bitmap` de 140,628 KB
+    (~281,256 KB), equivalentes a dos bitmaps 6000×6000 ARGB_8888 (144,000,000 B
+    cada uno). La decodificación de `Image.file` en la UI no era la causa principal.
+  - **Causa raíz:** `audio_service 0.18.19` (`AudioService.java:175-243`,
+    `loadArtBitmap`) usa `BitmapFactory.decodeFile` a resolución completa cuando
+    `artDownscaleWidth`/`artDownscaleHeight` están en `-1` (default). Al fijar
+    metadatos (`setMetadata`, `:786-807`) decodifica aunque esté en pausa y conserva
+    el bitmap en `artBitmapCache`/`MediaMetadataCompat`/notificación
+    (`putArtToMetadata` `:809-814`, `setLargeIcon` ~`:629-630`).
+  - **Corrección aplicada:** `JustAudioBackground.init` con
+    `artDownscaleWidth: _kPortadaAudioPx` y `artDownscaleHeight: _kPortadaAudioPx`
+    (`lib/main.dart:31-37`); `_kPortadaAudioPx = 512` (`lib/main.dart:362-366`).
+    `audio_service` calcula `inSampleSize` potencia de dos: `8` para 6000×6000 →
+    bitmap 750×750 (~2,200 KB). No cambia `files/portadas` ni
+    `metadatos_cache_v1.json` (sin incremento de versión de caché).
+  - **Resultado (build debug recompilada, APK 167,404,204 B):** al cargar: Native
+    Heap Alloc 51,834 KB, Ashmem PSS 93 KB, TOTAL PSS 325,472 KB; tras reproducir y
+    pausar: Native Heap Alloc 51,205 KB, Ashmem PSS 223 KB, TOTAL PSS 242,974 KB
+    (SwapPss 64,391 KB). `/proc/<pid>/maps`: dos mapeos `/dev/ashmem/bitmap` de
+    2,200 KB en lugar de dos de 140,628 KB. Regresión OK: `cmd media_session
+    dispatch play|pause` y `KEYCODE_MEDIA_PLAY_PAUSE` alternaron `PLAYING`/`PAUSED`
+    con avance de posición; notificación en `com.ivan.musica.channel.audio` con
+    `android.title=Big Cover Lab` y `android.largeIcon=Icon (Icon(typ=BITMAP
+    size=126x126))`; la UI siguió mostrando la portada
+    (`13-lab3e-fix-portada-512.png`). `flutter analyze`: 5 avisos preexistentes,
+    ninguno en las líneas nuevas. Evidencia:
+    `13-lab3e-fix-portada-512-meminfo.txt`, `13-lab3e-fix-pausa-meminfo.txt`,
+    `13-lab3e-fix-regresion.txt`.
+  - **Deuda residual:** el APIC se guarda a tamaño completo en `files/portadas` y la
+    UI lo decodifica con `cacheWidth`; no hubo evidencia de pico por esa vía. Si se
+    observa en equipos de poca RAM, evaluar validar/limitar el APIC o guardar una
+    miniatura (implicaría incrementar la versión de la caché, `_v2`).
 
 ### 3.4 Lab 4 — APK release firmado con clave debug
 
@@ -940,20 +987,21 @@ notificación ni controles del sistema. `MediaButtonReceiver` se mantiene
 **Cerrado en Fase 3.4 (`1d6ea57`):** `inject-queue.ps1` crea `<map />` y `files/` si
 faltan; `cleanup.ps1 -PreserveEvidence` conserva `out/evidence` antes de `-CleanLocal`.
 
+**Cerrado en Fase 3.2 (2026-12-25):** portada gigante (Lab 3). El perfilado mostró que
+el pico venía de `audio_service` al decodificar el APIC 6000×6000 completo (dos bitmaps
+ashmem de ~140,628 KB), no de `Image.file`/`cacheWidth`; se configuró
+`artDownscaleWidth/Height = 512` en `JustAudioBackground.init` y Native Heap/Ashmem
+volvieron a niveles de línea base. Detalle en §3.3 y `lab/PLAN-CORRECCION.md` §6.2.
+
 **Pendiente (Fase 3, por orden de riesgo):**
 
-1. **Portada gigante (Lab 3) — Medio.** Perfilar primero (Flutter DevTools / Android Studio
-   Profiler) para confirmar si el pico está en la decodificación pese a `cacheWidth`.
-   Evaluar límites de dimensiones/tamaño de APIC, miniaturas al guardar portadas o
-   decodificación acotada. Si cambia el formato de caché, incrementar la versión del
-   nombre (`_v1` → `_v2`).
-2. **Firma release (Lab 4) — Alto.** Sustituir la firma debug por un keystore real con
+1. **Firma release (Lab 4) — Alto.** Sustituir la firma debug por un keystore real con
    gestión de secretos fuera del repo (`key.properties`/CI); definir si el repo seguirá
    permitiendo builds release locales con debug (no recomendado para distribución).
    **Decisión del usuario (2026-12-25):** la app sigue en pruebas y no se ha publicado;
    no se configura keystore por ahora. Se mantiene `CN=Android Debug` como deuda conocida
    y se retoma antes de distribuir; no generar claves sin autorización.
-3. **Herramientas del laboratorio — Bajo (pendiente menor).** Que `cleanup.ps1` borre
+2. **Herramientas del laboratorio — Bajo (pendiente menor).** Que `cleanup.ps1` borre
    también `files/metadatos_cache_v1.json` y `files/portadas` (hoy se hace a mano).
 
 ---
@@ -963,7 +1011,7 @@ faltan; `cleanup.ps1 -PreserveEvidence` conserva `out/evidence` antes de `-Clean
 | Ruta | Líneas | Para qué |
 |---|---|---|
 | `lab/README.md` | — | Guía base de los 4 labs y alcance ético |
-| `lab/PLAN-CORRECCION.md` | — | Plan por fases y estado de Fases 1–2 |
+| `lab/PLAN-CORRECCION.md` | — | Plan por fases y estado de Fases 1–3 |
 | `lab/scripts/inject-queue.ps1` | — | Inyección de cola y formato de lista |
 | `lab/scripts/inspect-playpy.ps1` | — | Inspección de paquete, prefs, files, PSS/RSS, media_session y firma |
 | `lab/scripts/cleanup.ps1` | — | Restauración, borrado y desinstalación del PoC |
@@ -978,4 +1026,5 @@ faltan; `cleanup.ps1 -PreserveEvidence` conserva `out/evidence` antes de `-Clean
 | `lib/main.dart` | 257-308 | `_guardarPortada` y `_leerLoteMetadatos` |
 | `lib/main.dart` | 474-493 | `_guardarEstadoReproduccion` / `_guardarPersistencia` |
 | `lib/main.dart` | 799-842 | `_restaurarCola` |
-| `lib/main.dart` | 1453-1457 | `Image.file` de portada con `cacheWidth` |
+| `lib/main.dart` | 31-37, 362-366 | `artDownscaleWidth/Height` en `JustAudioBackground.init` y `_kPortadaAudioPx = 512` (Fase 3.2) |
+| `lib/main.dart` | 1464-1468 | `Image.file` de portada con `cacheWidth` |
