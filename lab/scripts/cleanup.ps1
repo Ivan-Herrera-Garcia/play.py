@@ -82,7 +82,7 @@ else {
 if ($prefsFile) { Write-Host ('Restaurar   : ' + $prefsFile + ' -> shared_prefs/' + $PrefsName) }
 else { Write-Host 'Restaurar   : (no se restaura respaldo de preferencias)' }
 if ($target) {
-    Write-Host ('Borrar      : files/playpy_lab.mp3, /data/local/tmp/playpy_*, /sdcard/Download/PlayPyLab')
+    Write-Host ('Borrar      : files/playpy_lab.mp3, files/metadatos_cache_v1.json, files/portadas, /data/local/tmp/playpy_*, /sdcard/Download/PlayPyLab')
 }
 if ($UninstallPoc) { Write-Host 'Desinstalar : lab.playpy.poc' }
 if ($CleanLocal) { Write-Host ('Limpiar     : ' + $outDir) }
@@ -161,6 +161,22 @@ if ($target -and $adb) {
         }
         else {
             Write-Host '[OK] Borrado files/playpy_lab.mp3 (si existia).'
+        }
+
+        $r = Invoke-AdbTarget -Adb $adb -Serial $target -Arguments @('shell', 'run-as', $Package, 'rm', '-f', 'files/metadatos_cache_v1.json')
+        if ($r.ExitCode -ne 0) {
+            Write-Host ('[--] run-as rm files/metadatos_cache_v1.json devolvio codigo ' + $r.ExitCode + '.')
+        }
+        else {
+            Write-Host '[OK] Borrado files/metadatos_cache_v1.json (si existia).'
+        }
+
+        $r = Invoke-AdbTarget -Adb $adb -Serial $target -Arguments @('shell', 'run-as', $Package, 'rm', '-rf', 'files/portadas')
+        if ($r.ExitCode -ne 0) {
+            Write-Host ('[--] run-as rm files/portadas devolvio codigo ' + $r.ExitCode + '.')
+        }
+        else {
+            Write-Host '[OK] Borrado files/portadas (si existia).'
         }
     }
 

@@ -290,7 +290,7 @@ Criterios:
 
 ---
 
-## 6. Fase 3 — Correcciones de seguridad, rendimiento y calidad (EN CURSO: §6.1 y §6.4 hechos; §6.2 pendiente; §6.3 diferida)
+## 6. Fase 3 — Correcciones de seguridad, rendimiento y calidad (§6.1, §6.2, §6.4 y §6.5 hechos; §6.3 diferida)
 
 > Ordenadas por riesgo/impacto. Cada una debe ir en cambio separado y con su propia
 > validación; no mezclarlas con la Fase 1.
@@ -422,9 +422,9 @@ Criterios:
   `HALLAZGOS-Y-REPLICACION.md`.
 - `lab/docs/evidence-template.md` y `RESUMEN.md`: sin cambios pendientes; `RESUMEN.md`
   actualizado en Fase 2.
-- **Pendiente menor:** que `cleanup.ps1` borre también `files/metadatos_cache_v1.json`
-  y `files/portadas` (hoy documentado como paso manual con `run-as`), y Lab 1b cuando se
-  decida §6.1.
+- **Hecho (2026-12-26):** `cleanup.ps1` ahora borra también `files/metadatos_cache_v1.json`
+  y `files/portadas` con `run-as`; probado en emulador (crear ambos con `run-as`, ejecutar
+  el script y verificar que desaparecen). Lab 1b quedó resuelto en §6.1.
 
 ### 6.5 Deuda técnica de build (Bajo/Medio)
 

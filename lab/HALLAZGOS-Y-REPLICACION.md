@@ -1002,7 +1002,7 @@ volvieron a niveles de línea base. Detalle en §3.3 y `lab/PLAN-CORRECCION.md` 
    **Decisión del usuario (2026-12-25):** la app sigue en pruebas y no se ha publicado;
    no se configura keystore por ahora. Se mantiene `CN=Android Debug` como deuda conocida
    y se retoma antes de distribuir; no generar claves sin autorización.
-2. **Herramientas del laboratorio - Bajo.** Hecho (2026-12-25). Se actualizó `cleanup.ps1` para borrar también `files/metadatos_cache_v1.json` y `files/portadas` cuando la app se ejecuta con `run-as`; respaldos `lab/out/backups/20261225-132950` y `20261225-133209` quedan intactos; respaldos temporales borrados; `adb forward` retirados; emulador apagado.
+2. **Herramientas del laboratorio - Bajo.** Hecho (2026-12-26). Se actualizó `cleanup.ps1` para borrar también `files/metadatos_cache_v1.json` y `files/portadas` cuando la app se ejecuta con `run-as` (probado en emulador); respaldos `lab/out/backups/20261225-132950` y `20261225-133209` quedan intactos; respaldos temporales borrados; `adb forward` retirados; emulador apagado.
 
 3. **Plugins KGP (verificado 2026-12-25).** Sin advertencia de build. El `flutter build apk --debug` sobre el repo con Flutter 3.50.4 no mostró advertencia de "applies the Kotlin Gradle Plugin (KGP)"; todos los plugins son compatibles con built-in Kotlin o declaran KGP solo condicionalmente. El workaround `android.builtInKotlin=false` persiste por ahora; se documenta en `lab/PLAN-CORRECCION.md §6.5` para revisión posterior al actualizar plugins o Flutter.
 
