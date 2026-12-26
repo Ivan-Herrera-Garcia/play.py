@@ -584,6 +584,219 @@ class _EcualizadorState extends State<_Ecualizador>
   }
 }
 
+/// Aplica un brillo diagonal animado a las siluetas de un esqueleto.
+class _BrilloShimmer extends StatefulWidget {
+  const _BrilloShimmer({
+    required this.colorBase,
+    required this.colorBrillo,
+    required this.child,
+  });
+
+  final Color colorBase;
+  final Color colorBrillo;
+  final Widget child;
+
+  @override
+  State<_BrilloShimmer> createState() => _BrilloShimmerState();
+}
+
+class _BrilloShimmerState extends State<_BrilloShimmer>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _control;
+
+  @override
+  void initState() {
+    super.initState();
+    _control = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1200),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _control.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _control,
+      child: widget.child,
+      builder: (context, hijo) {
+        final avance = -1.5 + 3 * _control.value;
+        return ShaderMask(
+          blendMode: BlendMode.srcATop,
+          shaderCallback: (bounds) => LinearGradient(
+            begin: Alignment(avance - 1, 0),
+            end: Alignment(avance + 1, 0),
+            colors: [widget.colorBase, widget.colorBrillo, widget.colorBase],
+            stops: const [0.35, 0.5, 0.65],
+          ).createShader(bounds),
+          child: hijo,
+        );
+      },
+    );
+  }
+}
+
+/// Esqueleto de carga inicial con la misma silueta que la cola real.
+class _EsqueletoCola extends StatelessWidget {
+  const _EsqueletoCola();
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final scheme = tema.colorScheme;
+    final oscuro = tema.brightness == Brightness.dark;
+    final base = scheme.surfaceContainerHigh;
+    final brillo = oscuro
+        ? scheme.surfaceContainerHighest
+        : scheme.surfaceContainerLowest;
+
+    Widget bloque({
+      double? ancho,
+      required double alto,
+      double radio = Radios.sm,
+    }) {
+      return Container(
+        width: ancho,
+        height: alto,
+        decoration: BoxDecoration(
+          color: base,
+          borderRadius: BorderRadius.circular(radio),
+        ),
+      );
+    }
+
+    return _BrilloShimmer(
+      colorBase: base,
+      colorBrillo: brillo,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          Espacios.lg,
+          Espacios.xs,
+          Espacios.lg,
+          0,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            bloque(ancho: 150, alto: 24),
+            const SizedBox(height: Espacios.sm),
+            bloque(ancho: 96, alto: 14),
+            const SizedBox(height: Espacios.lg),
+            for (var i = 0; i < 5; i++) ...[
+              _FilaEsqueleto(colorBase: base),
+              if (i < 4) const SizedBox(height: 6),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FilaEsqueleto extends StatelessWidget {
+  const _FilaEsqueleto({required this.colorBase});
+
+  final Color colorBase;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget barra({
+      double? ancho,
+      required double alto,
+      double radio = 6,
+    }) {
+      return Container(
+        width: ancho,
+        height: alto,
+        decoration: BoxDecoration(
+          color: colorBase,
+          borderRadius: BorderRadius.circular(radio),
+        ),
+      );
+    }
+
+    return Container(
+      height: 70,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: _a(colorBase, 0.28),
+        borderRadius: BorderRadius.circular(Radios.xl),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 50,
+            height: 50,
+            decoration: BoxDecoration(
+              color: colorBase,
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ),
+          const SizedBox(width: Espacios.sm),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, restricciones) {
+                return Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    barra(ancho: restricciones.maxWidth * 0.72, alto: 14),
+                    const SizedBox(height: 8),
+                    barra(ancho: restricciones.maxWidth * 0.46, alto: 11),
+                  ],
+                );
+              },
+            ),
+          ),
+          const SizedBox(width: Espacios.sm),
+          barra(ancho: 34, alto: 11),
+          const SizedBox(width: Espacios.sm),
+          barra(ancho: 14, alto: 20, radio: 7),
+        ],
+      ),
+    );
+  }
+}
+
+/// Burbuja decorativa con icono para el estado vacío.
+class _BurbujaIcono extends StatelessWidget {
+  const _BurbujaIcono({
+    required this.color,
+    required this.iconColor,
+    required this.icono,
+  });
+
+  final Color color;
+  final Color iconColor;
+  final IconData icono;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: 44,
+      height: 44,
+      decoration: BoxDecoration(
+        color: color,
+        shape: BoxShape.circle,
+        boxShadow: [
+          BoxShadow(
+            color: _a(scheme.shadow, 0.18),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Icon(icono, size: 22, color: iconColor),
+    );
+  }
+}
+
 // ======================= Modelo de pista y metadatos =======================
 
 /// Pista con sus etiquetas (ID3 / MP4 / Vorbis) ya leídas.
@@ -1590,32 +1803,147 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               );
             },
           ),
-          if (_cargando)
-            Positioned.fill(
-              child: ColoredBox(
-                color: _a(Colors.black, 0.35),
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      CircularProgressIndicator(value: _progreso),
-                      if (_cargaTexto != null) ...[
-                        const SizedBox(height: 16),
-                        Text(
-                          _cargaTexto!,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
+          Positioned.fill(
+            child: IgnorePointer(
+              ignoring: !_cargando,
+              child: AnimatedSwitcher(
+                duration: Movimiento.media,
+                switchInCurve: Movimiento.curva,
+                switchOutCurve: Movimiento.curva,
+                child: _cargando
+                    ? _capaCarga()
+                    : const SizedBox.shrink(),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------- Capa de carga (tarjeta con progreso) ----------
+  Widget _capaCarga() {
+    final tema = Theme.of(context);
+    final scheme = tema.colorScheme;
+    final texto = tema.textTheme;
+    final oscuro = tema.brightness == Brightness.dark;
+    final ios = _ios(context);
+    final mensaje = _cargaTexto ?? 'Preparando tu música…';
+    final progreso = _progreso;
+
+    final contenido = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: _a(scheme.primary, oscuro ? 0.22 : 0.12),
+              ),
+              child: Icon(
+                _icono(context, Icons.graphic_eq_rounded, CupertinoIcons.waveform),
+                size: 18,
+                color: scheme.primary,
+              ),
+            ),
+            const SizedBox(width: Espacios.sm),
+            Expanded(
+              child: Text(
+                mensaje,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: texto.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: scheme.onSurface,
                 ),
               ),
             ),
-        ],
-      ),
+          ],
+        ),
+        const SizedBox(height: Espacios.md),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(Radios.pastilla),
+          child: LinearProgressIndicator(
+            value: progreso,
+            minHeight: 6,
+            color: scheme.primary,
+            backgroundColor: _a(scheme.onSurface, 0.10),
+          ),
+        ),
+      ],
+    );
+
+    final Widget tarjeta;
+    if (ios) {
+      tarjeta = DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(Radios.xxl),
+          boxShadow: [
+            BoxShadow(
+              color: _a(scheme.shadow, oscuro ? 0.45 : 0.14),
+              blurRadius: 28,
+              offset: const Offset(0, 12),
+            ),
+          ],
+        ),
+        child: GlassBox(
+          radius: Radios.xxl,
+          blur: Cristal.blur,
+          padding: const EdgeInsets.all(Espacios.lg),
+          child: contenido,
+        ),
+      );
+    } else {
+      tarjeta = DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(Radios.xxl),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [scheme.surfaceContainerHigh, scheme.surfaceContainer],
+          ),
+          border: Border.all(
+            color: _a(scheme.outlineVariant, oscuro ? 0.45 : 0.65),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: _a(scheme.shadow, oscuro ? 0.45 : 0.16),
+              blurRadius: 28,
+              offset: const Offset(0, 12),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(Radios.xxl),
+          child: Padding(
+            padding: const EdgeInsets.all(Espacios.lg),
+            child: contenido,
+          ),
+        ),
+      );
+    }
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ModalBarrier(
+          dismissible: false,
+          color: _a(scheme.scrim, oscuro ? 0.32 : 0.14),
+        ),
+        Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Espacios.xl),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 320),
+              child: tarjeta,
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -1809,7 +2137,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             const SizedBox(width: Espacios.sm),
           ],
         ),
-        if (!tieneCola)
+        if (!tieneCola && (_cargando || _restaurando))
+          const SliverFillRemaining(
+            hasScrollBody: false,
+            child: _EsqueletoCola(),
+          )
+        else if (!tieneCola)
           SliverFillRemaining(hasScrollBody: false, child: _vacio(scheme))
         else ...[
           SliverToBoxAdapter(
@@ -1861,6 +2194,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   // ---------- Estado vacío ----------
   Widget _vacio(ColorScheme scheme) {
+    final tema = Theme.of(context);
+    final texto = tema.textTheme;
+    final oscuro = tema.brightness == Brightness.dark;
     final ios = _ios(context);
     final icono = Icon(
       _icono(context, Icons.library_music_rounded, CupertinoIcons.music_note_list),
@@ -1868,55 +2204,142 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       color: ios ? scheme.primary : scheme.onPrimaryContainer,
     );
 
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (ios)
-              GlassBox(
-                radius: 60,
-                child: SizedBox(width: 120, height: 120, child: Center(child: icono)),
-              )
-            else
-              Container(
-                width: 120,
-                height: 120,
-                decoration: BoxDecoration(
-                  color: scheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(40),
-                ),
-                child: Center(child: icono),
-              ),
-            const SizedBox(height: 28),
-            Text(
-              'Tu música, sin conexión',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Elige una carpeta de tu teléfono y empieza a escuchar.',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 28),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
-                shape: const StadiumBorder(),
-              ),
-              onPressed: _elegirCarpetaInteligente,
-              icon: Icon(
-                _icono(context, Icons.folder_open_rounded, CupertinoIcons.folder),
-              ),
-              label: const Text('Elegir carpeta de música'),
+    final Widget medallon;
+    if (ios) {
+      medallon = GlassBox(
+        radius: 44,
+        padding: const EdgeInsets.all(Espacios.xxl),
+        child: icono,
+      );
+    } else {
+      medallon = Container(
+        width: 132,
+        height: 132,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(44),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [scheme.primaryContainer, scheme.tertiaryContainer],
+          ),
+          border: Border.all(color: _a(Colors.white, oscuro ? 0.12 : 0.55)),
+          boxShadow: [
+            BoxShadow(
+              color: _a(scheme.primary, oscuro ? 0.30 : 0.18),
+              blurRadius: 32,
+              offset: const Offset(0, 16),
             ),
           ],
+        ),
+        child: Center(child: icono),
+      );
+    }
+
+    final arte = Stack(
+      alignment: Alignment.center,
+      children: [
+        Container(
+          width: 190,
+          height: 190,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: RadialGradient(
+              colors: [
+                _a(scheme.primary, oscuro ? 0.28 : 0.16),
+                _a(scheme.primary, 0),
+              ],
+            ),
+          ),
+        ),
+        medallon,
+        Positioned(
+          top: 10,
+          right: 4,
+          child: _BurbujaIcono(
+            color: scheme.secondaryContainer,
+            iconColor: scheme.onSecondaryContainer,
+            icono: _icono(
+              context,
+              Icons.music_note_rounded,
+              CupertinoIcons.music_note,
+            ),
+          ),
+        ),
+        Positioned(
+          bottom: 16,
+          left: 4,
+          child: _BurbujaIcono(
+            color: scheme.tertiaryContainer,
+            iconColor: scheme.onTertiaryContainer,
+            icono: _icono(
+              context,
+              Icons.play_arrow_rounded,
+              CupertinoIcons.play_fill,
+            ),
+          ),
+        ),
+      ],
+    );
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          Espacios.xxl,
+          Espacios.md,
+          Espacios.xxl,
+          Espacios.xxl,
+        ),
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: 1),
+          duration: Movimiento.lenta,
+          curve: Movimiento.curva,
+          builder: (context, t, hijo) => Opacity(
+            opacity: t,
+            child: Transform.translate(
+              offset: Offset(0, 12 * (1 - t)),
+              child: hijo,
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              arte,
+              const SizedBox(height: Espacios.xl),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 300),
+                child: Column(
+                  children: [
+                    Text(
+                      'Tu música, sin conexión',
+                      textAlign: TextAlign.center,
+                      style: texto.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.4,
+                      ),
+                    ),
+                    const SizedBox(height: Espacios.xs),
+                    Text(
+                      'Elige una carpeta de tu teléfono y empieza a escuchar.',
+                      textAlign: TextAlign.center,
+                      style: texto.bodyMedium?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        height: 1.45,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: Espacios.xl),
+              FilledButton.icon(
+                onPressed: _elegirCarpetaInteligente,
+                icon: Icon(
+                  _icono(context, Icons.folder_open_rounded, CupertinoIcons.folder),
+                  size: 20,
+                ),
+                label: const Text('Elegir carpeta de música'),
+              ),
+            ],
+          ),
         ),
       ),
     );
