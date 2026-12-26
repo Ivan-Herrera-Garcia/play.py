@@ -34,10 +34,12 @@
             </intent-filter>
         </activity>
 
+        <!-- Servicio de audio solo para clientes internos: sin Android Auto ni
+             asistentes, se restringe el acceso de otras apps (Lab 1b). -->
         <service
             android:name="com.ryanheise.audioservice.AudioService"
             android:foregroundServiceType="mediaPlayback"
-            android:exported="true"
+            android:exported="false"
             tools:ignore="Instantiatable">
             <intent-filter>
                 <action android:name="android.media.browse.MediaBrowserService"/>
