@@ -32,6 +32,8 @@ Future<void> main() async {
     androidNotificationChannelId: 'com.ivan.musica.channel.audio',
     androidNotificationChannelName: 'Reproducción de música',
     androidNotificationOngoing: true,
+    artDownscaleWidth: _kPortadaAudioPx,
+    artDownscaleHeight: _kPortadaAudioPx,
   );
   runApp(const MusicaApp());
 }
@@ -345,6 +347,9 @@ class MusicaApp extends StatelessWidget {
 
 const _extensiones = {'.mp3', '.m4a', '.aac', '.flac', '.wav', '.ogg', '.opus'};
 
+// Canal nativo de Android para elegir carpeta con SAF y resolver su ruta local.
+const _kDirChannel = MethodChannel('musica_app/dir');
+
 // Persistencia
 const _kRutasKey = 'cola_rutas_audio';
 const _kTituloKey = 'titulo_biblioteca_audio';
@@ -356,6 +361,12 @@ const _kCacheMetaArchivo = 'metadatos_cache_v1.json';
 
 const _kPortadaAsset = 'assets/cover_default.png';
 const _kPortadaCacheNombre = 'cover_default_v1.png';
+
+// Lado máximo (px) con el que audio_service decodifica la carátula para la
+// notificación y la sesión de medios. Sin límite, un APIC de 6000×6000 se
+// decodifica completo (~140 MB por bitmap); con 512 usa inSampleSize potencia
+// de dos (~750×750), suficiente para notificación y pantalla de bloqueo.
+const _kPortadaAudioPx = 512;
 
 // Espacio que ocupa el panel flotante al final de la lista.
 const _kAlturaPanel = 280.0;
@@ -883,41 +894,79 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
     setState(() => _cargando = true);
     try {
-      final ruta = await FilePicker.platform.getDirectoryPath();
-      if (ruta == null || !mounted) return;
+      String? ruta;
+      var noResoluble = false;
 
-      final dir = Directory(ruta);
-      if (dir.existsSync()) {
+      if (Platform.isAndroid) {
+        // El selector SAF del canal nativo devuelve una carpeta del proveedor
+        // de almacenamiento externo; se resuelve a ruta local y se escanea
+        // con dart:io usando READ_MEDIA_AUDIO. Si el proveedor no se puede
+        // resolver (nube, volumen no soportado) o el listado falla, se cae a
+        // la selección múltiple de pistas.
         try {
-          final encontradas = <String>[];
-          await for (final entity in dir.list(
-            recursive: true,
-            followLinks: false,
-          )) {
-            if (entity is File &&
-                _extensiones.contains(p.extension(entity.path).toLowerCase())) {
-              encontradas.add(entity.path);
-            }
-          }
-
-          if (encontradas.isNotEmpty) {
-            encontradas.sort(
-              (a, b) => p
-                  .basename(a)
-                  .toLowerCase()
-                  .compareTo(p.basename(b).toLowerCase()),
-            );
-            await _reemplazarCola(encontradas, titulo: p.basename(ruta));
+          ruta = await _kDirChannel.invokeMethod<String>('elegirDirectorio');
+        } on PlatformException catch (e) {
+          if (e.code == 'busy') {
+            if (mounted) setState(() => _cargando = false);
             return;
           }
-        } on FileSystemException {
-          // Caer al respaldo si la plataforma no permite listar la carpeta.
+          debugPrint('Selector de carpeta Android: ${e.code} ${e.message}');
+          noResoluble = true;
+        } on MissingPluginException {
+          noResoluble = true;
+        }
+        if (!mounted) return;
+        if (ruta == null && !noResoluble) return; // canceló el selector
+      } else {
+        // pickDirectory() reemplaza a getDirectoryPath() (deprecado en
+        // file_picker 13). En iOS/macOS devuelve un Uri de archivo (`file://`).
+        final uri = await FilePicker.pickDirectory();
+        if (uri == null || !mounted) return;
+        ruta = uri.scheme == 'file' ? uri.toFilePath() : null;
+      }
+
+      if (ruta != null) {
+        final dir = Directory(ruta);
+        if (dir.existsSync()) {
+          try {
+            final encontradas = <String>[];
+            await for (final entity in dir.list(
+              recursive: true,
+              followLinks: false,
+            )) {
+              if (entity is File &&
+                  _extensiones.contains(
+                    p.extension(entity.path).toLowerCase(),
+                  )) {
+                encontradas.add(entity.path);
+              }
+            }
+
+            if (encontradas.isNotEmpty) {
+              encontradas.sort(
+                (a, b) => p
+                    .basename(a)
+                    .toLowerCase()
+                    .compareTo(p.basename(b).toLowerCase()),
+              );
+              await _reemplazarCola(encontradas, titulo: p.basename(ruta));
+              return;
+            }
+          } on FileSystemException {
+            // Caer al respaldo si la plataforma no permite listar la carpeta.
+          }
         }
       }
 
       if (mounted) setState(() => _cargando = false);
       _aviso(
         'Este sistema no permite escanear esa carpeta directo; selecciona las pistas de la carpeta.',
+      );
+      await _seleccionarArchivos();
+    } on PlatformException {
+      if (mounted) setState(() => _cargando = false);
+      _aviso(
+        'No se pudo abrir el selector de carpeta; selecciona las pistas de la carpeta.',
       );
       await _seleccionarArchivos();
     } catch (e) {
@@ -940,14 +989,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
     setState(() => _cargando = true);
     try {
-      final resultado = await FilePicker.platform.pickFiles(
+      final archivos = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: _extensiones.map((e) => e.substring(1)).toList(),
-        allowMultiple: true,
       );
-      if (resultado == null || !mounted) return;
+      if (archivos.isEmpty || !mounted) return;
 
-      final seleccionadas = resultado.paths
+      final seleccionadas = archivos
+          .map((archivo) => archivo.path)
           .whereType<String>()
           .where(
             (ruta) =>

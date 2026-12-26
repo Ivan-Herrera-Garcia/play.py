@@ -30,7 +30,7 @@ El repositorio incluye además **`music.py`**, una herramienta en Python para de
 * La cola es persistente (`SharedPreferences`).
 
 ### Selección de música
-* **Flujo híbrido:** intenta escanear una carpeta completa con `FilePicker.platform.getDirectoryPath()` + `Directory.list()` y cae a selección múltiple (`pickFiles`) cuando la plataforma restringe el escaneo directo.
+* **Flujo híbrido:** escanea una carpeta completa con `Directory.list()` cuando el sistema lo permite: en Android el selector SAF propio (`musica_app/dir` en `MainActivity.kt`) resuelve la carpeta elegida a su ruta local y escanea con `READ_MEDIA_AUDIO`; en iOS usa `FilePicker.pickDirectory()`. Si la carpeta no se puede resolver o listar (proveedor en la nube, volumen no soportado, sandbox/security-scope), cae a selección múltiple (`FilePicker.pickFiles`).
 
 ### Interfaz
 * **iPhone:** estilo *glass* (desenfoque, translúcidos y bordes de luz), íconos Cupertino y scroll con rebote.
@@ -44,7 +44,7 @@ El repositorio incluye además **`music.py`**, una herramienta en Python para de
 * `just_audio_background` (`^0.0.1-beta.17`)
 * `audio_session`
 * `audio_metadata_reader`
-* `file_picker` (`^8.1.2`)
+* `file_picker` (`^13.6.3`)
 * `permission_handler` (`^13.1.1`)
 * `shared_preferences` (`^2.5.6`)
 * `path` (`^1.9.1`) y `path_provider` (`^2.1.5`)
@@ -63,7 +63,7 @@ El repositorio incluye además **`music.py`**, una herramienta en Python para de
 
 2. **Android:**
    * `MainActivity` heredando de `AudioServiceActivity` (`com.ryanheise.audioservice.AudioServiceActivity`).
-   * Permisos (`READ_MEDIA_AUDIO`, `READ_EXTERNAL_STORAGE` hasta Android 12, `WAKE_LOCK`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`) y servicio/receiver de `audio_service` en `android/app/src/main/AndroidManifest.xml`.
+   * Permisos (`READ_MEDIA_AUDIO`, `READ_EXTERNAL_STORAGE` hasta Android 12, `WAKE_LOCK`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`) y servicio/receiver de `audio_service` en `android/app/src/main/AndroidManifest.xml` (`AudioService` y `MediaButtonReceiver` con `android:exported="false"`; ver Lab 1b/1c).
 
 3. **iOS:**
    * Background Mode de audio en `ios/Runner/Info.plist`:
@@ -73,6 +73,9 @@ El repositorio incluye además **`music.py`**, una herramienta en Python para de
          <string>audio</string>
      </array>
      ```
+
+4. **Compilación:** Flutter **3.50.4** (Dart 3.14.4) y Android SDK Platform **37**
+   (`compileSdk = 37` en `android/app/build.gradle.kts`).
 
 ## Instalación y ejecución
 
@@ -154,14 +157,14 @@ python3 music.py "https://www.youtube.com/playlist?list=<ID_DE_LA_PLAYLIST>" --o
 
 1. Descarga tus canciones con `music.py` (carpeta `./mp3`).
 2. Pásalas al teléfono: AirDrop o la app **Archivos** en iPhone; USB o Drive en Android.
-3. Abre **Play.py** y toca el ícono de carpeta para elegir la carpeta (o selecciona las pistas si el sistema no permite escanearla).
+3. Abre **Play.py** y toca el ícono de carpeta para elegir la carpeta (si el sistema no permite escanearla, selecciona las pistas).
 4. Disfruta con cola, aleatorio y reproducción en segundo plano.
 
 > **Uso responsable:** usa la herramienta solo con contenido que tengas derecho a descargar (tuyo, con licencia libre o con permiso de su autor). Respeta los términos de servicio de las plataformas y las leyes de derechos de autor de tu país.
 
 ## Limitaciones conocidas
 
-* **Scoped Storage / Sandbox:** en Android moderno y iOS, el escaneo recursivo arbitrario de carpetas con `dart:io` puede ser bloqueado por el sistema; en esos casos se utiliza el respaldo de selección múltiple.
+* **Scoped Storage / Sandbox:** en Android moderno e iOS el escaneo recursivo de carpetas puede quedar restringido por el sistema. En Android solo se resuelven carpetas de almacenamiento local (interno y, en Android 11+, volúmenes extraíbles); proveedores en la nube u otros caen a la selección múltiple, igual que una carpeta protegida que no se pueda listar.
 * **iOS y rutas temporales:** al seleccionar archivos, `file_picker` puede copiarlos a una carpeta temporal que el sistema limpia; si una cola restaurada pierde pistas, vuelve a seleccionarlas.
 * **Aleatorio y orden de la cola:** con el aleatorio activo no se puede reordenar ni usar "a continuación" (el orden lo decide el reproductor); desactívalo para editar la cola.
 * **Primera carga de carpetas grandes:** leer las etiquetas de miles de archivos tarda la primera vez; después se usa la caché.
