@@ -30,7 +30,7 @@ El repositorio incluye además **`music.py`**, una herramienta en Python para de
 * La cola es persistente (`SharedPreferences`).
 
 ### Selección de música
-* **Flujo híbrido:** intenta escanear una carpeta completa con `FilePicker.getDirectoryPath()` + `Directory.list()` y cae a selección múltiple (`FilePicker.pickFiles`) cuando la plataforma restringe el escaneo directo.
+* **Flujo híbrido:** en iOS intenta escanear una carpeta completa con `FilePicker.pickDirectory()` + `Directory.list()` y cae a selección múltiple (`FilePicker.pickFiles`) cuando el sistema restringe el escaneo directo. En Android `pickDirectory()` entrega un tree URI SAF (`content://`) que `dart:io` no puede listar, así que el botón de carpeta abre directo la selección múltiple de pistas.
 
 ### Interfaz
 * **iPhone:** estilo *glass* (desenfoque, translúcidos y bordes de luz), íconos Cupertino y scroll con rebote.
@@ -157,14 +157,14 @@ python3 music.py "https://www.youtube.com/playlist?list=<ID_DE_LA_PLAYLIST>" --o
 
 1. Descarga tus canciones con `music.py` (carpeta `./mp3`).
 2. Pásalas al teléfono: AirDrop o la app **Archivos** en iPhone; USB o Drive en Android.
-3. Abre **Play.py** y toca el ícono de carpeta para elegir la carpeta (o selecciona las pistas si el sistema no permite escanearla).
+3. Abre **Play.py** y toca el ícono de carpeta para elegir la carpeta (en Android abre directo la selección de pistas; en iOS escanea la carpeta o pide seleccionarlas si el sistema no lo permite).
 4. Disfruta con cola, aleatorio y reproducción en segundo plano.
 
 > **Uso responsable:** usa la herramienta solo con contenido que tengas derecho a descargar (tuyo, con licencia libre o con permiso de su autor). Respeta los términos de servicio de las plataformas y las leyes de derechos de autor de tu país.
 
 ## Limitaciones conocidas
 
-* **Scoped Storage / Sandbox:** en Android moderno y iOS, el escaneo recursivo arbitrario de carpetas con `dart:io` puede ser bloqueado por el sistema; en esos casos se utiliza el respaldo de selección múltiple.
+* **Scoped Storage / Sandbox:** en Android moderno y iOS, el escaneo recursivo arbitrario de carpetas con `dart:io` puede ser bloqueado por el sistema; en esos casos se utiliza el respaldo de selección múltiple. En Android `file_picker 13` entrega a `pickDirectory()` un tree URI SAF (`content://`) que no se lista sin lectura SAF nativa, así que el ícono de carpeta abre directo la selección múltiple.
 * **iOS y rutas temporales:** al seleccionar archivos, `file_picker` puede copiarlos a una carpeta temporal que el sistema limpia; si una cola restaurada pierde pistas, vuelve a seleccionarlas.
 * **Aleatorio y orden de la cola:** con el aleatorio activo no se puede reordenar ni usar "a continuación" (el orden lo decide el reproductor); desactívalo para editar la cola.
 * **Primera carga de carpetas grandes:** leer las etiquetas de miles de archivos tarda la primera vez; después se usa la caché.

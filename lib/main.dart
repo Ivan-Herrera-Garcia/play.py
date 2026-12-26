@@ -887,48 +887,71 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   Future<void> _elegirCarpetaInteligente() async {
+    // En Android, file_picker 13 usa SAF y entrega un tree URI `content://`;
+    // dart:io no puede listarlo y el paquete no expone lectura del árbol, así
+    // que se va directo a la selección de pistas en vez de abrir un selector
+    // de carpeta que no se podría escanear. La lectura SAF completa queda como
+    // mejora futura (requiere canal nativo y copiar o adaptar las rutas).
+    if (Platform.isAndroid) {
+      _aviso(
+        'En Android elige las pistas de la carpeta; el escaneo directo de carpetas no está disponible.',
+      );
+      await _seleccionarArchivos();
+      return;
+    }
+
     if (!await _pedirPermiso()) return;
 
     setState(() => _cargando = true);
     try {
-      // TODO: migrar a FilePicker.pickDirectory() + SAF; getDirectoryPath() está
-      // deprecado en file_picker 13 y devuelve un path que puede no ser legible.
-      // ignore: deprecated_member_use
-      final ruta = await FilePicker.getDirectoryPath();
-      if (ruta == null || !mounted) return;
+      // pickDirectory() reemplaza a getDirectoryPath() (deprecado en
+      // file_picker 13). En iOS/macOS devuelve un Uri de archivo (`file://`).
+      final uri = await FilePicker.pickDirectory();
+      if (uri == null || !mounted) return;
 
-      final dir = Directory(ruta);
-      if (dir.existsSync()) {
-        try {
-          final encontradas = <String>[];
-          await for (final entity in dir.list(
-            recursive: true,
-            followLinks: false,
-          )) {
-            if (entity is File &&
-                _extensiones.contains(p.extension(entity.path).toLowerCase())) {
-              encontradas.add(entity.path);
+      final ruta = uri.scheme == 'file' ? uri.toFilePath() : null;
+      if (ruta != null) {
+        final dir = Directory(ruta);
+        if (dir.existsSync()) {
+          try {
+            final encontradas = <String>[];
+            await for (final entity in dir.list(
+              recursive: true,
+              followLinks: false,
+            )) {
+              if (entity is File &&
+                  _extensiones.contains(
+                    p.extension(entity.path).toLowerCase(),
+                  )) {
+                encontradas.add(entity.path);
+              }
             }
-          }
 
-          if (encontradas.isNotEmpty) {
-            encontradas.sort(
-              (a, b) => p
-                  .basename(a)
-                  .toLowerCase()
-                  .compareTo(p.basename(b).toLowerCase()),
-            );
-            await _reemplazarCola(encontradas, titulo: p.basename(ruta));
-            return;
+            if (encontradas.isNotEmpty) {
+              encontradas.sort(
+                (a, b) => p
+                    .basename(a)
+                    .toLowerCase()
+                    .compareTo(p.basename(b).toLowerCase()),
+              );
+              await _reemplazarCola(encontradas, titulo: p.basename(ruta));
+              return;
+            }
+          } on FileSystemException {
+            // Caer al respaldo si la plataforma no permite listar la carpeta.
           }
-        } on FileSystemException {
-          // Caer al respaldo si la plataforma no permite listar la carpeta.
         }
       }
 
       if (mounted) setState(() => _cargando = false);
       _aviso(
         'Este sistema no permite escanear esa carpeta directo; selecciona las pistas de la carpeta.',
+      );
+      await _seleccionarArchivos();
+    } on PlatformException {
+      if (mounted) setState(() => _cargando = false);
+      _aviso(
+        'No se pudo abrir el selector de carpeta; selecciona las pistas de la carpeta.',
       );
       await _seleccionarArchivos();
     } catch (e) {

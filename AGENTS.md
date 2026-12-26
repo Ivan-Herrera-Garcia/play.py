@@ -24,7 +24,8 @@
 ### Flujo híbrido de selección
 
 - El flujo de selección de música (`_elegirCarpetaInteligente` + `_seleccionarArchivos`) debe funcionar en **Android e iOS**.
-- En Android, si el escaneo directo de carpetas está restringido por Scoped Storage, la app cae a la selección múltiple de archivos; en iOS, el mismo comportamiento se mantiene (la selección múltiple es el respaldo en todas las plataformas).
+- En Android, `file_picker 13` usa SAF y `pickDirectory()` devuelve un tree URI `content://` que `dart:io` no puede listar; como el paquete no expone lectura del árbol, `_elegirCarpetaInteligente` avisa y abre directo `_seleccionarArchivos()` (selección múltiple). La lectura SAF completa (canal nativo `DocumentsContract` + copiar a almacenamiento de la app o adaptar `_Pista` a content URIs) queda como mejora futura condicionada.
+- En iOS, `pickDirectory()` devuelve un `file://`; se intenta escanear con `Directory.list(recursive)` y, si el sandbox/security-scope lo impide, cae a `_seleccionarArchivos()`. La selección múltiple es el respaldo en todas las plataformas.
 - La validación del flujo debe hacerse en ambas plataformas cuando se tenga acceso a un simulador/emulador iOS.
 
 **Nota:** La validación de iOS está pendiente porque no se dispone de un simulador o dispositivo iOS disponible para pruebas.

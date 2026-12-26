@@ -175,8 +175,9 @@ Rama `fix/build-flutter-3.50.4`, commit `dcc12b3` («fix(android): compilar con 
   federada incluye `file_picker_darwin`, `file_picker_linux`, `file_picker_web`, etc.
 - `lib/main.dart:886-889,946`: adaptación a la API de `file_picker` 13:
   `FilePicker.getDirectoryPath()` (con `// ignore: deprecated_member_use` y TODO de
-  migración a `pickDirectory()`/SAF) y `FilePicker.pickFiles(...)`, que ahora devuelve
-  `List<PlatformFile>` y ya no acepta `allowMultiple`.
+  migración a `pickDirectory()`/SAF; migrado el 2026-12-26, ver pendientes al final)
+  y `FilePicker.pickFiles(...)`, que ahora devuelve `List<PlatformFile>` y ya no
+  acepta `allowMultiple`.
 - `android/build.gradle.kts:22-30`: workaround puntual que aplica
   `org.jetbrains.kotlin.android` solo al subproyecto `:audio_session` mientras el plugin
   mantenga la condición `AGP < 9`. Anotado para revisar/retirar al actualizar
@@ -1004,6 +1005,8 @@ volvieron a niveles de línea base. Detalle en §3.3 y `lab/PLAN-CORRECCION.md` 
 2. **Herramientas del laboratorio - Bajo.** Hecho (2026-12-25). Se actualizó `cleanup.ps1` para borrar también `files/metadatos_cache_v1.json` y `files/portadas` cuando la app se ejecuta con `run-as`; respaldos `lab/out/backups/20261225-132950` y `20261225-133209` quedan intactos; respaldos temporales borrados; `adb forward` retirados; emulador apagado.
 
 3. **Plugins KGP (verificado 2026-12-25).** Sin advertencia de build. El `flutter build apk --debug` sobre el repo con Flutter 3.50.4 no mostró advertencia de "applies the Kotlin Gradle Plugin (KGP)"; todos los plugins son compatibles con built-in Kotlin o declaran KGP solo condicionalmente. El workaround `android.builtInKotlin=false` persiste por ahora; se documenta en `lab/PLAN-CORRECCION.md §6.5` para revisión posterior al actualizar plugins o Flutter.
+
+4. **Selección de carpeta / SAF (2026-12-26).** `_elegirCarpetaInteligente` migrada de `FilePicker.getDirectoryPath()` (deprecado) a `FilePicker.pickDirectory()`; ya no hay `// ignore: deprecated_member_use`. En Android `pickDirectory()` entrega un tree URI SAF (`content://`) que `dart:io` no puede listar y `android_file_picker` no expone lectura del árbol, así que el flujo va directo a `_seleccionarArchivos()` con aviso (antes abría el selector de carpeta y caía igual al respaldo). En iOS usa `uri.toFilePath()` y conserva `Directory.list(recursive)` + respaldo. Lectura SAF completa (canal nativo con `DocumentsContract` + copiar o adaptar `_Pista`) queda como mejora futura condicionada. Validación iOS: solo estática (sin macOS/Xcode); sin incompatibilidades detectadas, con riesgos residuales de security-scope al listar y `UTType` para `.ogg`/`.opus`.
 
 ---
 

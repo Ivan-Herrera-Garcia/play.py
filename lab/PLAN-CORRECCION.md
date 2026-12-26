@@ -23,6 +23,12 @@ Plan de trabajo posterior a la ejecución y documentación de los Labs 1–4
   emulador confirmó que el pico venía de `audio_service` al decodificar el APIC
   6000×6000 completo (no de `Image.file`/`cacheWidth`). §6.2 completado; quedan §6.3
   (keystore antes de distribuir) y §6.5 (deuda técnica).
+- Estado tras Fase 3.5 (2026-12-26): §6.5 verificado sin advertencia de KGP en
+  `flutter build apk --debug`. `_elegirCarpetaInteligente` migrada de
+  `getDirectoryPath()` a `pickDirectory()`: en Android (tree URI SAF `content://`) va
+  directo a `_seleccionarArchivos()` con aviso; en iOS usa `uri.toFilePath()` y
+  conserva escaneo + respaldo. Lectura SAF completa queda como mejora futura
+  condicionada. Validación iOS: solo revisión estática (sin macOS/Xcode).
 
 ---
 
@@ -419,12 +425,18 @@ Criterios:
 
 ### 6.5 Deuda técnica de build (Bajo/Medio)
 
-- Seguimiento de plugins que aún aplican KGP (``audio_session`, `android_file_picker`; `jni`/`jni_flutter` no aplican KGP y `flutter_plugin_android_lifecycle` ya no est̟a en el grafo): cuando publiquen versiones compatibles con
+- Seguimiento de plugins que aún aplican KGP (`audio_session`, `android_file_picker`; `jni`/`jni_flutter` no aplican KGP y `flutter_plugin_android_lifecycle` ya no est̟a en el grafo): cuando publiquen versiones compatibles con
   Kotlin integrado, activar `android.builtInKotlin=true` y eliminar el workaround de
   `:audio_session`; validar con el mismo pipeline.
 - Migrar `_elegirCarpetaInteligente` de `getDirectoryPath()` (deprecado) a
-  `pickDirectory()` + lectura SAF, si se confirma el comportamiento deseado de
-  escaneo de carpetas en Android moderno.
+  `pickDirectory()` + lectura SAF: **migración a `pickDirectory()` hecha (2026-12-26).**
+  En iOS devuelve `file://` y se conserva `Directory.list(recursive)` con respaldo a
+  `_seleccionarArchivos()`; en Android devuelve un tree URI SAF (`content://`) que
+  `dart:io` no puede listar y `android_file_picker` no expone lectura del árbol, así
+  que el flujo va directo a `_seleccionarArchivos()` con aviso. **Lectura SAF
+  completa pendiente/condicionada** (canal nativo con `DocumentsContract` + copiar los
+  audios a almacenamiento de la app o adaptar `_Pista` a content URIs); validar en
+  emulador y actualizar la documentación si se implementa.
 - Fijar/automatizar versión de Flutter (3.50.4) y SDK Platform 37 para desarrollo y
   CI; documentar en README/AGENTS o en un archivo de toolchain.
 
@@ -490,8 +502,10 @@ Criterios:
    documentación del laboratorio.
 4. **Fase 3:** commits/PRs separados: §6.1 servicio exportado **hecho** (`2b1eb0b`),
    §6.4 scripts **hecho** (`1d6ea57`), §6.2 portada/memoria **hecho** (perfilado +
-   `artDownscaleWidth/Height = 512`), §6.3 firma release cuando se decida keystore
-   antes de distribuir, §6.5 deuda técnica.
+   `artDownscaleWidth/Height = 512`), §6.5 deuda técnica **parcial** (KGP verificado
+   sin advertencia; `_elegirCarpetaInteligente` migrada a `pickDirectory()`; lectura
+   SAF completa futuro condicionado), §6.3 firma release cuando se decida keystore
+   antes de distribuir.
 
 No hacer commit, push ni cambios fuera del alcance sin autorización explícita.
 
