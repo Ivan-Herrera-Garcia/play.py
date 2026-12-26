@@ -10,6 +10,7 @@ param(
     [string]$PrefsName = 'FlutterSharedPreferences.xml',
     [switch]$UninstallPoc,
     [switch]$CleanLocal,
+    [switch]$PreserveEvidence,
     [switch]$Yes
 )
 
@@ -85,6 +86,12 @@ if ($target) {
 }
 if ($UninstallPoc) { Write-Host 'Desinstalar : lab.playpy.poc' }
 if ($CleanLocal) { Write-Host ('Limpiar     : ' + $outDir) }
+if ($PreserveEvidence -and $CleanLocal) {
+    Write-Host 'Preservar   : copia de out\evidence a la carpeta temporal antes de borrar'
+}
+elseif ($PreserveEvidence) {
+    Write-Host '[--] -PreserveEvidence solo aplica junto con -CleanLocal; se ignora.'
+}
 Write-Host ''
 
 if (-not (Confirm-Action -Message 'Ejecutar la limpieza indicada?' -Yes:$Yes)) {
@@ -182,7 +189,31 @@ if ($target -and $adb) {
 }
 
 if ($CleanLocal) {
-    if (Test-Path -LiteralPath $outDir -PathType Container) {
+    $preserveFailed = $false
+    if ($PreserveEvidence) {
+        $evidenceDir = Join-Path $outDir 'evidence'
+        if (Test-Path -LiteralPath $evidenceDir -PathType Container) {
+            $stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
+            $dest = Join-Path ([IO.Path]::GetTempPath()) ('playpy-evidence-' + $stamp)
+            try {
+                Copy-Item -LiteralPath $evidenceDir -Destination $dest -Recurse -ErrorAction Stop
+                Write-Host ('[OK] Evidencia preservada en: ' + $dest)
+            }
+            catch {
+                $preserveFailed = $true
+                Write-Host ('[!!] No se pudo preservar la evidencia: ' + $_.Exception.Message)
+                Write-Host ('[!!] No se borra ' + $outDir + ' para no perderla.')
+            }
+        }
+        else {
+            Write-Host '[--] No hay out\evidence que preservar.'
+        }
+    }
+
+    if ($preserveFailed) {
+        $failed = $true
+    }
+    elseif (Test-Path -LiteralPath $outDir -PathType Container) {
         try {
             Remove-Item -LiteralPath $outDir -Recurse -Force -ErrorAction Stop
             Write-Host ('[OK] Borrado local: ' + $outDir)

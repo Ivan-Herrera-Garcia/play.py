@@ -44,11 +44,13 @@ ejecución inicial sobre `38bd2e3` quedó documentada en el respaldo de evidenci
 2. **Medio — `ffmpeg` no estaba instalado.** El Lab 3 se ejecutó con activos equivalentes
    hechos con Python/Pillow y armado directo de MP3; **no** se ejecutó
    `make-big-cover.ps1` tal cual.
-3. **Medio — Lab 2 necesita preparación previa.** La app no crea
-   `FlutterSharedPreferences.xml` con solo abrirla sin cola; en un dispositivo limpio hay
-   que crear un `<map />` inicial con `run-as` o reproducir una pista primero.
-4. **Bajo — `cleanup.ps1 -CleanLocal` borra `lab/out/` completo**, incluida la evidencia.
-   Guarda/copia la evidencia fuera de `lab/out/` antes de ejecutarlo.
+3. **Bajo (mitigado en Fase 3.4) — Lab 2 en dispositivo limpio.** La app no crea
+   `FlutterSharedPreferences.xml` con solo abrirla sin cola. Desde Fase 3.4
+   `inject-queue.ps1` crea el `<map />` inicial y `files/` si faltan (probado tras
+   `pm clear`); alternativamente se crea con `run-as` o reproduciendo una pista.
+4. **Bajo (mitigado en Fase 3.4) — `cleanup.ps1 -CleanLocal` borra `lab/out/` completo**,
+   incluida la evidencia. Usa `-PreserveEvidence` para copiarla a
+   `%TEMP%\playpy-evidence-<stamp>` antes de borrar, o cópiala fuera manualmente.
 5. **Bajo — PowerShell 5.1 y `screencap -p`.** Redirigir `adb exec-out screencap -p > x.png`
    en PowerShell corrompe el PNG (lo escribe como UTF-16). Usa `cmd /c` (ver §4.9).
 6. **Proceso — Kukulkán revisó el cambio de Fase 1:** sin hallazgos de seguridad que
@@ -262,6 +264,11 @@ Verificación de la Fase 1 (misma máquina/emulador de los Labs):
   `files/portadas` vacío (0), **TOTAL PSS 334,764 KB / RSS 436,756 KB**. Respaldo inicial
   `lab/out/backups/20261225-132950/FlutterSharedPreferences.xml` (65 B, `<map />`).
   Evidencia: `01-lab2-queue.png`, `02-inspect-after-inject.txt`.
+- **Fase 3.4 (scripts):** `inject-queue.ps1` ahora crea automáticamente `<map />` y
+  `files/` si faltan; probado tras `pm clear` con `tone60-fixed.mp3` (exit 0, XML
+  inyectado y `files/playpy_lab.mp3` de 1,036,565 B). `cleanup.ps1` añade
+  `-PreserveEvidence` para copiar `out/evidence` a `%TEMP%\playpy-evidence-<stamp>` antes
+  de `-CleanLocal`; si la copia falla, no borra `lab/out`.
 
 ### 3.3 Lab 3 — Portada PNG 6000×6000 incrustada en MP3
 
@@ -345,9 +352,13 @@ Verificación de la Fase 1 (misma máquina/emulador de los Labs):
 ### 3.5 Hallazgos de proceso a tener en cuenta al replicar
 
 - **`FlutterSharedPreferences.xml` no existe hasta guardar una cola** (o inyectarla).
-  `lib/main.dart:474-493` solo escribe si hay pistas/estado.
-- **`cleanup.ps1 -CleanLocal` elimina `lab/out` completo**; si quieres conservar
-  `lab/out/evidence`, cópiala antes a otra ruta y restáurala después (así se hizo aquí).
+  `lib/main.dart:474-493` solo escribe si hay pistas/estado. Desde Fase 3.4
+  `inject-queue.ps1` crea el `<map />` y `files/` automáticamente si faltan; el bootstrap
+  manual de §4.6 queda como alternativa.
+- **`cleanup.ps1 -CleanLocal` elimina `lab/out` completo**; desde Fase 3.4 usa
+  `-CleanLocal -PreserveEvidence` para copiar `out/evidence` a
+  `%TEMP%\playpy-evidence-<stamp>` antes de borrar. Si la copia falla, el script no borra
+  `lab/out`. También puedes copiarla fuera manualmente (así se hizo en la Fase 2).
 - **Screenshots en PowerShell 5.1:** usar `cmd.exe /c "adb ... exec-out screencap -p > archivo.png"`
   y verificar que el PNG empiece con `89 50 4E 47 0D 0A 1A 0A`; `>` de PowerShell no sirve.
 - **`uiautomator dump`** puede devolver `null root node` justo tras un cambio de actividad
@@ -647,6 +658,10 @@ midió 883,154 B y se instaló como `lab.playpy.poc`.
 
 #### Preparar `FlutterSharedPreferences.xml` en dispositivo limpio
 
+> `inject-queue.ps1` ya crea `<map />` y `files/` automáticamente si faltan (desde Fase
+> 3.4). Los pasos manuales siguientes quedan como alternativa si quieres preparar el XML
+> por separado.
+
 Si la app nunca guardó una cola, crea el archivo `<map />` con `run-as`:
 
 ```powershell
@@ -830,15 +845,16 @@ Se generaron activos equivalentes con Python 3 + Pillow y bytes MP3:
 
 ## 5. Limpieza y verificación
 
-1. **Antes de limpiar**, copia `lab/out/evidence` fuera de `lab/out` si la quieres
-   conservar (porque `-CleanLocal` borra todo `lab/out`). En esta corrida se copió a
-   `%TEMP%` y se restauró después.
+1. **Antes de limpiar**, conserva `lab/out/evidence` fuera de `lab/out` si la quieres
+   guardar (porque `-CleanLocal` borra todo). Con `-PreserveEvidence` el script copia
+   `out/evidence` a `%TEMP%\playpy-evidence-<stamp>` antes de borrar; si la copia falla,
+   no borra `lab/out`. En la Fase 2 se copió manualmente a `%TEMP%` y se restauró después.
 2. Restaura el **primer** respaldo y limpia el dispositivo:
 
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\lab\scripts\cleanup.ps1 `
      -PrefsBackup .\lab\out\backups\<timestamp-primero> `
-     -Serial <serial> -UninstallPoc -CleanLocal -Yes
+     -Serial <serial> -UninstallPoc -CleanLocal -PreserveEvidence -Yes
    ```
 
    El script restaura `shared_prefs/FlutterSharedPreferences.xml`, borra
@@ -902,14 +918,18 @@ nueva en `lab/out/evidence/` (`RESUMEN.md`) y documentación actualizada
 3. **Firma release (Lab 4) — Alto.** Sustituir la firma debug por un keystore real con
    gestión de secretos fuera del repo (`key.properties`/CI); definir si el repo seguirá
    permitiendo builds release locales con debug (no recomendado para distribución).
-4. **Herramientas del laboratorio — Bajo.**
-   - `cleanup.ps1`: opción para conservar evidencia al usar `-CleanLocal`, o documentar
-     claramente el orden (ya documentado aquí).
-   - `inject-queue.ps1`: opcionalmente crear `<map />` si falta (hoy falla con mensaje
-     claro), o dejar el bootstrap documentado en el README del Lab 2.
-   - `make-big-cover.ps1` / Lab 3: documentar/automatizar fallback sin `ffmpeg` o
-     considerar un tono de 30–60 s para que Lab 1 sea más cómodo.
-   - Opcionalmente Lab 1b cuando se decida el cambio de exportación.
+   **Decisión del usuario (2026-12-25):** la app sigue en pruebas y no se ha publicado;
+   no se configura keystore por ahora. Se mantiene `CN=Android Debug` como deuda conocida
+   y se retoma antes de distribuir; no generar claves sin autorización.
+4. **Herramientas del laboratorio — Bajo (mitigadas en Fase 3.4).**
+   - `cleanup.ps1 -PreserveEvidence`: hecho y probado en carpeta aislada (copia a
+     `%TEMP%\playpy-evidence-<stamp>`; si falla, conserva `lab/out`).
+   - `inject-queue.ps1`: crea `<map />` y `files/` si faltan; probado tras `pm clear`
+     con `tone60-fixed.mp3` (exit 0).
+   - Fallback sin `ffmpeg` del Lab 3: documentado en §4.7.
+   - Pendiente menor: que `cleanup.ps1` borre también `files/metadatos_cache_v1.json` y
+     `files/portadas` (hoy se hace a mano). Lab 1b cuando se decida el cambio de
+     exportación.
 
 ---
 

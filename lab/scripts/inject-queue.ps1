@@ -112,10 +112,10 @@ if ($prefsLs.ExitCode -eq 0) {
         if ($line.Trim() -eq 'FlutterSharedPreferences.xml') { $hasPrefs = $true }
     }
 }
-if (-not $hasPrefs) {
-    Write-Host '[!!] No existe shared_prefs/FlutterSharedPreferences.xml.'
-    Write-Host '     Ejecuta la app en debug (flutter run), reproduce una pista local y vuelve a intentar.'
-    exit 1
+$needBootstrap = -not $hasPrefs
+if ($needBootstrap) {
+    Write-Host '[--] No existe shared_prefs/FlutterSharedPreferences.xml; se creara un <map /> inicial.'
+    Write-Host '     (Tambien puedes evitarlo reproduciendo una pista local en la app antes de inyectar).'
 }
 
 $devicePath = '/data/data/' + $Package + '/files/playpy_lab.mp3'
@@ -125,10 +125,15 @@ Write-Host ('Paquete     : ' + $Package)
 Write-Host ('Serial      : ' + $target)
 Write-Host ('MP3 origen  : ' + $mp3Full)
 Write-Host ('Destino app : ' + $devicePath)
+if ($needBootstrap) { Write-Host 'Bootstrap   : shared_prefs/FlutterSharedPreferences.xml (<map />)' }
 Write-Host 'Cambios     : cola=[playpy_lab.mp3], titulo=PlayPy Lab, indice=0, posicion=0, aleatorio=false, repetir=0'
 Write-Host ''
 
-if (-not (Confirm-Action -Message 'Se respaldara FlutterSharedPreferences.xml y se modificara la cola de la app. Continuar?' -Yes:$Yes)) {
+$prompt = 'Se respaldara FlutterSharedPreferences.xml y se modificara la cola de la app. Continuar?'
+if ($needBootstrap) {
+    $prompt = 'No existe FlutterSharedPreferences.xml: se creara un <map /> inicial, se respaldara y se modificara la cola. Continuar?'
+}
+if (-not (Confirm-Action -Message $prompt -Yes:$Yes)) {
     Write-Host 'Cancelado por el usuario. No se modifico nada.'
     exit 0
 }
@@ -139,6 +144,40 @@ $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $backupDir = Join-Path $labRoot ('out\backups\' + $stamp)
 New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
 $backupFile = Join-Path $backupDir 'FlutterSharedPreferences.xml'
+
+if ($needBootstrap) {
+    try {
+        $bootstrapFile = Join-Path $backupDir 'FlutterSharedPreferences.bootstrap.xml'
+        $bootstrapXml = "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>`n<map />`n"
+        [IO.File]::WriteAllText($bootstrapFile, $bootstrapXml, (New-Object System.Text.UTF8Encoding($false)))
+
+        $r = Invoke-AdbTarget -Adb $adb -Serial $target -Arguments @('push', $bootstrapFile, '/data/local/tmp/playpy_empty_prefs.xml')
+        Assert-AdbOk -Result $r -Message 'adb push del XML <map /> inicial fallo'
+
+        $r = Invoke-AdbTarget -Adb $adb -Serial $target -Arguments @('shell', 'chmod', '644', '/data/local/tmp/playpy_empty_prefs.xml')
+        Assert-AdbOk -Result $r -Message 'chmod del XML <map /> inicial fallo'
+
+        $r = Invoke-AdbTarget -Adb $adb -Serial $target -Arguments @('shell', 'run-as', $Package, 'mkdir', '-p', 'shared_prefs', 'files')
+        Assert-AdbOk -Result $r -Message 'run-as mkdir shared_prefs/files fallo'
+
+        $r = Invoke-AdbTarget -Adb $adb -Serial $target -Arguments @('shell', 'run-as', $Package, 'cp', '/data/local/tmp/playpy_empty_prefs.xml', 'shared_prefs/FlutterSharedPreferences.xml')
+        Assert-AdbOk -Result $r -Message 'No se pudo crear shared_prefs/FlutterSharedPreferences.xml inicial'
+
+        $r = Invoke-AdbTarget -Adb $adb -Serial $target -Arguments @('shell', 'rm', '-f', '/data/local/tmp/playpy_empty_prefs.xml')
+        if ($r.ExitCode -ne 0) {
+            Write-Host '[--] No se pudo borrar /data/local/tmp/playpy_empty_prefs.xml.'
+        }
+        Write-Host '[OK] Creado shared_prefs/FlutterSharedPreferences.xml inicial (<map />).'
+    }
+    catch {
+        Write-Host ('[!!] No se pudo preparar el XML inicial: ' + $_.Exception.Message + ' No se modifico la cola.')
+        $clean = Invoke-AdbTarget -Adb $adb -Serial $target -Arguments @('shell', 'rm', '-f', '/data/local/tmp/playpy_empty_prefs.xml')
+        if ($clean.ExitCode -ne 0) {
+            Write-Host '[--] No se pudo borrar /data/local/tmp/playpy_empty_prefs.xml.'
+        }
+        exit 1
+    }
+}
 
 $stop = Invoke-AdbTarget -Adb $adb -Serial $target -Arguments @('shell', 'am', 'force-stop', $Package)
 if ($stop.ExitCode -ne 0) {
@@ -208,6 +247,9 @@ $restoreCmd += ' -PrefsBackup "' + $backupDir + '" -Yes'
 $failed = $false
 $failMessage = ''
 try {
+    $r = Invoke-AdbTarget -Adb $adb -Serial $target -Arguments @('shell', 'run-as', $Package, 'mkdir', '-p', 'files')
+    Assert-AdbOk -Result $r -Message 'run-as mkdir files fallo'
+
     $r = Invoke-AdbTarget -Adb $adb -Serial $target -Arguments @('push', $mp3Full, '/data/local/tmp/playpy_lab.mp3')
     Assert-AdbOk -Result $r -Message 'adb push del MP3 fallo'
 

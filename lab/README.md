@@ -87,7 +87,8 @@ varios dispositivos conectados debes indicar `-Serial`.
 
    En la app, concede permiso de audio si lo pide, **reproduce una pista local** y pausa.
    Esto crea `shared_prefs/FlutterSharedPreferences.xml` y el directorio `files/`, que
-   los Labs 2 y 3 necesitan.
+   los Labs 2 y 3 necesitan. Alternativamente, `inject-queue.ps1` crea un `<map />` y
+   `files/` si faltan (útil tras un `pm clear`).
 
 5. Verifica herramientas y línea base:
 
@@ -110,8 +111,8 @@ varios dispositivos conectados debes indicar `-Serial`.
 | `lab/scripts/preflight.ps1` | Solo lectura | Reporte de herramientas y dispositivos |
 | `lab/scripts/inspect-playpy.ps1` | Solo lectura | Inspección de la app, memoria, sesión de medios y firma del APK |
 | `lab/scripts/make-big-cover.ps1` | Local | Genera `tone.mp3`, `cover_<size>.png` y `big_cover.mp3` con ffmpeg |
-| `lab/scripts/inject-queue.ps1` | Modifica la app debug | Respalda preferencias e inyecta una cola de una pista |
-| `lab/scripts/cleanup.ps1` | Limpieza | Restaura respaldo, borra archivos del lab y opcionalmente desinstala/limpia |
+| `lab/scripts/inject-queue.ps1` | Modifica la app debug | Respalda preferencias e inyecta una cola de una pista; crea `<map />` y `files/` si faltan |
+| `lab/scripts/cleanup.ps1` | Limpieza | Restaura respaldo, borra archivos del lab y opcionalmente desinstala/limpia; `-PreserveEvidence` conserva `out/evidence` |
 
 `inject-queue.ps1` y `cleanup.ps1` piden confirmación salvo que pases `-Yes`.
 
@@ -172,10 +173,11 @@ No dejes esa modificación aplicada en la app real.
 inyectar una cola de una sola pista modificando `FlutterSharedPreferences.xml` y
 observar cómo la app la adopta al arrancar.
 
-Requisitos previos: app debug instalada, abierta al menos una vez y con una pista
-reproducida para que exista `shared_prefs/FlutterSharedPreferences.xml`. En un dispositivo
-recién limpiado (`pm clear`) ese XML no existe hasta guardar una cola; crea un `<map />`
-inicial con `run-as` como se describe en `HALLAZGOS-Y-REPLICACION.md` §4.6.
+Requisitos previos: app debug instalada y abierta al menos una vez. Si
+`shared_prefs/FlutterSharedPreferences.xml` o `files/` no existen (por ejemplo, tras un
+`pm clear`), `inject-queue.ps1` crea un `<map />` inicial y el directorio `files/`
+automáticamente; también puedes prepararlos a mano con `run-as` como se describe en
+`HALLAZGOS-Y-REPLICACION.md` §4.6.
 
 1. Elige un MP3 de prueba (por ejemplo `lab/out/big-cover/tone.mp3` tras ejecutar el
    generador del Lab 3, o cualquier MP3 sin datos personales).
@@ -189,8 +191,9 @@ inicial con `run-as` como se describe en `HALLAZGOS-Y-REPLICACION.md` §4.6.
    dispositivos y `-Package <pkg>` si tu build usa otro identificador.
 
 3. Qué hace el script:
-   - Verifica `run-as` (falla si la app no es debug) y que exista
-     `shared_prefs/FlutterSharedPreferences.xml`.
+   - Verifica `run-as` (falla si la app no es debug). Si faltan
+     `shared_prefs/FlutterSharedPreferences.xml` o `files/`, crea un `<map />` inicial
+     y el directorio `files/` con `run-as`.
    - Fuerza la detención (`am force-stop`) de la app.
    - Respalda el XML crudo en `lab/out/backups/<timestamp>/FlutterSharedPreferences.xml`
      usando `cmd /c` para preservar los bytes.
@@ -333,16 +336,17 @@ por git) y copia solo lo sanitizado si necesitas compartirla.
    powershell -ExecutionPolicy Bypass -File .\lab\scripts\cleanup.ps1 -PrefsBackup .\lab\out\backups\<timestamp> -Yes
    ```
 
-2. Limpieza completa del dispositivo y de archivos locales (después de guardar la
-   evidencia que necesites fuera de `lab/out/`):
+2. Limpieza completa del dispositivo y de archivos locales:
 
    ```powershell
-   powershell -ExecutionPolicy Bypass -File .\lab\scripts\cleanup.ps1 -UninstallPoc -CleanLocal -Yes
+   powershell -ExecutionPolicy Bypass -File .\lab\scripts\cleanup.ps1 -UninstallPoc -CleanLocal -PreserveEvidence -Yes
    ```
 
    Esto fuerza la detención de la app, borra `files/playpy_lab.mp3`, los temporales
    `/data/local/tmp/playpy_*` y `/sdcard/Download/PlayPyLab`, desinstala
-   `lab.playpy.poc` si existe y elimina `lab/out/` local.
+   `lab.playpy.poc` si existe y elimina `lab/out/` local. Con `-PreserveEvidence` se copia
+   `lab/out/evidence` a `%TEMP%\playpy-evidence-<stamp>` antes de borrar; si la copia
+   falla (o no pasas el switch), `-CleanLocal` borra todo el contenido de `lab/out/`.
 
 3. Restaura el snapshot limpio del emulador (o desinstala Play.py debug si ya no la
    necesitas) y verifica que no queden archivos de laboratorio:
@@ -350,6 +354,14 @@ por git) y copia solo lo sanitizado si necesitas compartirla.
    ```powershell
    adb -s <serial> shell ls /data/local/tmp
    adb -s <serial> shell ls /sdcard/Download
+   ```
+
+   Si los Labs 2/3 generaron caché de la app, bórrala también con `run-as` (el script no
+   la toca):
+
+   ```powershell
+   adb -s <serial> shell 'run-as com.example.musica_app rm -f files/metadatos_cache_v1.json'
+   adb -s <serial> shell 'run-as com.example.musica_app rm -rf files/portadas'
    ```
 
 4. Si solo quieres borrar los archivos locales generados por el laboratorio (por ejemplo,

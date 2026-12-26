@@ -9,7 +9,12 @@ Plan de trabajo posterior a la ejecución y documentación de los Labs 1–4
 - Estado tras Fases 1–2 (2026-12-25): Fase 1 aplicada en la rama `fix/build-flutter-3.50.4`
   con el commit `dcc12b3` (`fix(android): compilar con Flutter 3.50.4`); Fase 2
   (revalidación de Labs 1–4 desde la build del repo) y documentación del laboratorio
-  completadas, incluido `README.md` raíz. Fase 3 pendiente.
+  completadas, incluido `README.md` raíz.
+- Estado tras Fase 3.4 (2026-12-25): mejoras de scripts del laboratorio aplicadas y
+  probadas (`inject-queue.ps1` crea `<map />` y `files/` si faltan; `cleanup.ps1`
+  `-PreserveEvidence`). Firma release diferida por decisión del usuario: la app sigue
+  en pruebas y no se ha publicado. Queda pendiente §6.1 (servicio exportado + Lab 1b),
+  §6.2 (portada gigante) y §6.3 (keystore antes de distribuir).
 
 ---
 
@@ -268,7 +273,7 @@ Criterios:
 
 ---
 
-## 6. Fase 3 — Correcciones de seguridad, rendimiento y calidad (PENDIENTE)
+## 6. Fase 3 — Correcciones de seguridad, rendimiento y calidad (EN CURSO: §6.4 hecho; §6.1–6.3 pendientes)
 
 > Ordenadas por riesgo/impacto. Cada una debe ir en cambio separado y con su propia
 > validación; no mezclarlas con la Fase 1.
@@ -334,18 +339,26 @@ Criterios:
   documentar impacto si ya había builds instaladas con debug).
 - **Nota:** si no hay keystore todavía, esta tarea queda bloqueada por decisión del
   usuario; no generar secretos ni claves sin autorización explícita.
+- **Decisión del usuario (2026-12-25):** la app sigue en pruebas y no se ha subido ni
+  distribuido; no se configura keystore por ahora. Se mantiene `CN=Android Debug` como
+  deuda conocida y se retoma obligatoriamente antes de publicar o compartir builds
+  release fuera del equipo.
 
-### 6.4 Mejoras al laboratorio (Bajo)
+### 6.4 Mejoras al laboratorio (Bajo) — **Completado (2026-12-25)**
 
-- `inject-queue.ps1`: opción de crear `<map />` automáticamente si falta
-  `FlutterSharedPreferences.xml` (hoy falla con mensaje claro), o documentar el
-  bootstrap como paso obligatorio en `lab/README.md`.
-- `cleanup.ps1`: evitar que `-CleanLocal` borre la evidencia sin aviso (opción
-  `-PreserveEvidence` o copiar/mover evidencia antes de borrar `lab/out`).
-- `make-big-cover.ps1` / Lab 3: documentar formalmente el fallback sin `ffmpeg`
-  (activos equivalentes generados con Python/Pillow) o automatizarlo.
-- `lab/docs/evidence-template.md` y `RESUMEN.md`: actualizar con resultados de la
-  re-ejecución de la Fase 2.
+- `inject-queue.ps1`: **hecho.** Crea `shared_prefs/FlutterSharedPreferences.xml` con
+  `<map />` y el directorio `files/` si faltan; probado tras `pm clear` con
+  `tone60-fixed.mp3` (exit 0, XML inyectado y `files/playpy_lab.mp3` de 1,036,565 B).
+- `cleanup.ps1`: **hecho.** Nuevo `-PreserveEvidence` (junto con `-CleanLocal`) copia
+  `out/evidence` a `%TEMP%\playpy-evidence-<stamp>` antes de borrar; si la copia falla,
+  no borra `lab/out`. Probado en carpeta aislada.
+- `make-big-cover.ps1` / Lab 3: **documentado** el fallback sin `ffmpeg` en §4.7 de
+  `HALLAZGOS-Y-REPLICACION.md`.
+- `lab/docs/evidence-template.md` y `RESUMEN.md`: sin cambios pendientes; `RESUMEN.md`
+  actualizado en Fase 2.
+- **Pendiente menor:** que `cleanup.ps1` borre también `files/metadatos_cache_v1.json`
+  y `files/portadas` (hoy documentado como paso manual con `run-as`), y Lab 1b cuando se
+  decida §6.1.
 
 ### 6.5 Deuda técnica de build (Bajo/Medio)
 
@@ -394,7 +407,8 @@ Criterios:
   comportamiento en runtime; confirmar en CI.
 - **Firma de release:** si se distribuyó alguna vez un APK firmado con debug, los
   usuarios no podrán actualizar con una firma distinta sin desinstalar; coordinar
-  antes de publicar. No generar ni commitear keystores sin autorización.
+  antes de publicar. No generar ni commitear keystores sin autorización. Decisión
+  2026-12-25: diferida mientras la app siga en pruebas sin distribuir.
 - **Cambios de datos:** Fase 1 no toca formatos; §6.2 si cambia portadas requiere
   versionar cache y limpiar portadas viejas de forma controlada.
 - **Evidencia del lab:** conservar copia fuera de `lab/out` antes de `cleanup.ps1`
@@ -410,9 +424,9 @@ Criterios:
    `pubspec.lock`, `lib/main.dart`). Validar y mostrar diff.
 3. **Fase 2:** re-ejecutar Labs 1–4 con la build del repo, actualizar evidencia y
    documentación del laboratorio.
-4. **Fase 3:** commits/PRs separados en el orden: §6.3 firma release (si hay decisión
-   de keystore), §6.1 servicio exportado (tras Lab 1b), §6.2 portada/memoria,
-   §6.4 scripts, §6.5 deuda técnica.
+4. **Fase 3:** commits/PRs separados en el orden: §6.1 servicio exportado (tras Lab 1b),
+   §6.2 portada/memoria, §6.3 firma release (cuando se decida keystore antes de
+   distribuir), §6.4 scripts (hecho), §6.5 deuda técnica.
 
 No hacer commit, push ni cambios fuera del alcance sin autorización explícita.
 
@@ -426,6 +440,6 @@ No hacer commit, push ni cambios fuera del alcance sin autorización explícita.
    manteniendo `android.builtInKotlin=false`? (recomendado)
 3. ¿Fijamos Flutter 3.50.4 + SDK Platform 37 como entorno de referencia y lo
    documentamos, o hay una versión de Flutter distinta que deba usar el equipo?
-4. Para Fase 3: ¿cuándo entramos con la firma de release (keystore) y con
-   `android:exported`? ¿Se requiere soporte de Android Auto/asistentes que condicione
-   el servicio exportado?
+4. Para Fase 3: ¿cuándo entramos con `android:exported`? ¿Se requiere soporte de
+   Android Auto/asistentes que condicione el servicio exportado? La firma de release
+   queda diferida por decisión del usuario (2026-12-25): app en pruebas, sin publicar.
