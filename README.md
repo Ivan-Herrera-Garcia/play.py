@@ -41,6 +41,18 @@ El repositorio incluye además **`music.py`**, una herramienta en Python para de
 * **Pantalla completa “Ahora suena”:** al tocar el encabezado del panel se abre una vista con portada animada, progreso y controles; el visualizador del panel se oculta para no duplicarlo.
 * **Carátulas opcionales con Deezer:** apagado por defecto (`descargar_caratulas`); busca por artista/álbum en la API pública de Deezer por HTTPS con validación de tipo, dimensiones y tamaño antes de guardar la carátula.
 
+#### Capturas del rediseño (Pixel_9, Android 15)
+
+| Inicio (oscuro) | “Ahora suena” |
+|---|---|
+| ![Inicio oscuro](docs/capturas/visual/01-inicio-oscuro.png) | ![Ahora suena](docs/capturas/visual/02-ahora-suena.png) |
+
+| Ajustes (oscuro) | Ajustes (claro) | Inicio (claro) |
+|---|---|---|
+| ![Ajustes oscuro](docs/capturas/visual/03-ajustes.png) | ![Ajustes claro](docs/capturas/visual/04-ajustes-claro.png) | ![Inicio claro](docs/capturas/visual/05-inicio-claro.png) |
+
+**Ajustes incluidos:** apariencia Sistema / Claro / Oscuro, color de acento (Aurora, Océano, Bosque, Atardecer), portadas generativas con estilo Aurora / Vinilo / Monograma, visualizador opcional y descarga de carátulas con Deezer. En iOS se conserva el camino visual *glass* (no hay captura de iOS en este repositorio porque no se dispone de macOS/Xcode).
+
 ### Descargas directas por URL
 * Pantalla **Descargas** propia (desde `Agregar canciones` o el estado vacío).
 * Acepta **solo URLs HTTPS directas** a archivos de audio (MP3, M4A/AAC, FLAC, OGG/Opus, WAV); no descarga de YouTube, Spotify ni servicios con DRM.
