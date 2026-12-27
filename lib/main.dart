@@ -19,6 +19,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'descargas/pantalla_descargas.dart';
 import 'modelos/pista.dart';
 import 'tema/tema.dart';
 import 'ui/widgets_base.dart';
@@ -3035,10 +3036,24 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _abrirDescargas() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PantallaDescargas(alAgregarACola: _agregarRutas),
+      ),
+    );
+  }
+
   void _menuAgregar() {
     _mostrarHoja(
       titulo: 'Agregar canciones',
       opciones: [
+        _OpcionHoja(
+          Icons.download_rounded,
+          CupertinoIcons.arrow_down_circle,
+          'Descargar desde URL',
+          _abrirDescargas,
+        ),
         _OpcionHoja(
           Icons.playlist_add_rounded,
           CupertinoIcons.add_circled,
@@ -3656,6 +3671,19 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   size: 20,
                 ),
                 label: const Text('Elegir carpeta de música'),
+              ),
+              const SizedBox(height: Espacios.xs),
+              TextButton.icon(
+                onPressed: _abrirDescargas,
+                icon: Icon(
+                  iconoPlataforma(
+                    context,
+                    Icons.download_rounded,
+                    CupertinoIcons.arrow_down_circle,
+                  ),
+                  size: 20,
+                ),
+                label: const Text('Descargar por URL'),
               ),
             ],
           ),
