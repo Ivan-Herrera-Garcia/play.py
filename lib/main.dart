@@ -35,9 +35,9 @@ Future<void> main() async {
     artDownscaleWidth: _kPortadaAudioPx,
     artDownscaleHeight: _kPortadaAudioPx,
   );
-  final tema = ControladorTema();
-  await tema.cargar();
-  runApp(MusicaApp(tema: tema));
+  final ajustes = ControladorAjustes();
+  await ajustes.cargar();
+  runApp(MusicaApp(ajustes: ajustes));
 }
 
 // ======================= Utilidades de estilo =======================
@@ -118,6 +118,17 @@ enum AcentoTema {
 
   final String nombre;
   final Color semilla;
+}
+
+/// Estilos de portada generativa para pistas sin carátula.
+enum EstiloPortada {
+  aurora('Aurora'),
+  vinilo('Vinilo'),
+  monograma('Monograma');
+
+  const EstiloPortada(this.nombre);
+
+  final String nombre;
 }
 
 /// Escala de espaciado en múltiplos de 4.
@@ -399,19 +410,25 @@ ThemeData _tema(Brightness brillo, AcentoTema acento) {
   );
 }
 
-/// Estado compartido del tema (modo y acento) con persistencia local.
-class ControladorTema extends ChangeNotifier {
+/// Estado compartido de los ajustes (tema y portadas) con persistencia local.
+class ControladorAjustes extends ChangeNotifier {
   ThemeMode _modo = ThemeMode.system;
   AcentoTema _acento = AcentoTema.aurora;
+  bool _portadasGenerativas = true;
+  EstiloPortada _estiloPortada = EstiloPortada.aurora;
 
   ThemeMode get modo => _modo;
   AcentoTema get acento => _acento;
+  bool get portadasGenerativas => _portadasGenerativas;
+  EstiloPortada get estiloPortada => _estiloPortada;
 
   Future<void> cargar() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final modoGuardado = prefs.getString(_kTemaModoKey);
       final acentoGuardado = prefs.getString(_kTemaAcentoKey);
+      final portadasGuardadas = prefs.getBool(_kPortadasGenerativasKey);
+      final estiloGuardado = prefs.getString(_kPortadasEstiloKey);
       for (final m in ThemeMode.values) {
         if (m.name == modoGuardado) {
           _modo = m;
@@ -424,9 +441,18 @@ class ControladorTema extends ChangeNotifier {
           break;
         }
       }
+      for (final e in EstiloPortada.values) {
+        if (e.name == estiloGuardado) {
+          _estiloPortada = e;
+          break;
+        }
+      }
+      if (portadasGuardadas != null) {
+        _portadasGenerativas = portadasGuardadas;
+      }
       notifyListeners();
     } catch (e) {
-      debugPrint('No se pudo leer el tema guardado: $e');
+      debugPrint('No se pudieron leer los ajustes guardados: $e');
     }
   }
 
@@ -451,6 +477,30 @@ class ControladorTema extends ChangeNotifier {
       await prefs.setString(_kTemaAcentoKey, acento.name);
     } catch (e) {
       debugPrint('No se pudo guardar el acento: $e');
+    }
+  }
+
+  Future<void> establecerPortadasGenerativas(bool activo) async {
+    if (_portadasGenerativas == activo) return;
+    _portadasGenerativas = activo;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_kPortadasGenerativasKey, activo);
+    } catch (e) {
+      debugPrint('No se pudo guardar el ajuste de portadas: $e');
+    }
+  }
+
+  Future<void> establecerEstiloPortada(EstiloPortada estilo) async {
+    if (_estiloPortada == estilo) return;
+    _estiloPortada = estilo;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kPortadasEstiloKey, estilo.name);
+    } catch (e) {
+      debugPrint('No se pudo guardar el estilo de portada: $e');
     }
   }
 }
@@ -963,6 +1013,337 @@ class _BurbujaIcono extends StatelessWidget {
   }
 }
 
+// ======================= Portadas generativas =======================
+
+/// Paletas curadas para portadas generativas (siempre legibles en claro/oscuro).
+const _paletasPortada = <List<Color>>[
+  [Color(0xFF6C47FF), Color(0xFF12B5E5), Color(0xFFFF7A59)],
+  [Color(0xFF1E6BFF), Color(0xFF00C2A8), Color(0xFF7B61FF)],
+  [Color(0xFF0E9F6E), Color(0xFF8BD450), Color(0xFF0B7A8C)],
+  [Color(0xFFE0563F), Color(0xFFFFB03A), Color(0xFFB9377C)],
+  [Color(0xFFB83BFF), Color(0xFFF15A9B), Color(0xFF3E8BFF)],
+  [Color(0xFF007A8C), Color(0xFF46C2CB), Color(0xFF8E7CFF)],
+  [Color(0xFFD9480F), Color(0xFFF08C00), Color(0xFF845EF7)],
+  [Color(0xFF364FC7), Color(0xFF15AABF), Color(0xFF94D82D)],
+];
+
+int _semillaTexto(String texto) {
+  var h = 0x811C9DC5;
+  for (final c in texto.codeUnits) {
+    h ^= c;
+    h = (h * 0x01000193) & 0xFFFFFFFF;
+  }
+  return h;
+}
+
+int _semillaPortada(_Pista pista) {
+  final clave = [
+    pista.artista?.trim() ?? '',
+    pista.album?.trim() ?? '',
+  ].where((s) => s.isNotEmpty).join('|');
+  return _semillaTexto(clave.isEmpty ? pista.titulo : clave);
+}
+
+String _inicialPortada(_Pista pista) {
+  final fuente = [
+    pista.album?.trim() ?? '',
+    pista.artista?.trim() ?? '',
+    pista.titulo.trim(),
+  ].firstWhere((s) => s.isNotEmpty, orElse: () => '♪');
+  for (final rune in fuente.runes) {
+    final esLetra =
+        (rune >= 0x41 && rune <= 0x5A) ||
+        (rune >= 0x61 && rune <= 0x7A) ||
+        (rune >= 0xC0 && rune <= 0x24F) ||
+        (rune >= 0x30 && rune <= 0x39);
+    if (esLetra) return String.fromCharCode(rune).toUpperCase();
+  }
+  return String.fromCharCode(fuente.runes.first).toUpperCase();
+}
+
+/// Portada procedural determinista para pistas sin carátula.
+class _PortadaGenerativa extends StatelessWidget {
+  const _PortadaGenerativa({
+    required this.pista,
+    required this.tam,
+    required this.estilo,
+  });
+
+  final _Pista pista;
+  final double tam;
+  final EstiloPortada estilo;
+
+  @override
+  Widget build(BuildContext context) {
+    final semilla = _semillaPortada(pista);
+    final colores = _paletasPortada[semilla % _paletasPortada.length];
+
+    final Widget arte;
+    switch (estilo) {
+      case EstiloPortada.aurora:
+        arte = CustomPaint(painter: _PintorAurora(semilla, colores));
+      case EstiloPortada.vinilo:
+        arte = CustomPaint(painter: _PintorVinilo(semilla, colores));
+      case EstiloPortada.monograma:
+        final medio = Color.lerp(colores[0], colores[1], 0.5)!;
+        final tinta =
+            ThemeData.estimateBrightnessForColor(medio) == Brightness.dark
+            ? Colors.white
+            : Paleta.claroTexto;
+        arte = CustomPaint(
+          painter: _PintorMonograma(semilla, colores),
+          child: Center(
+            child: Text(
+              _inicialPortada(pista),
+              style: TextStyle(
+                color: tinta,
+                fontSize: tam * 0.44,
+                fontWeight: FontWeight.w800,
+                height: 1,
+                letterSpacing: -1,
+                shadows: [
+                  Shadow(
+                    color: _a(Colors.black, 0.18),
+                    blurRadius: tam * 0.08,
+                    offset: Offset(0, tam * 0.02),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+    }
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(tam * 0.28),
+      child: SizedBox(width: tam, height: tam, child: arte),
+    );
+  }
+}
+
+class _PintorAurora extends CustomPainter {
+  const _PintorAurora(this.semilla, this.colores);
+
+  final int semilla;
+  final List<Color> colores;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = size.width;
+    final rect = Offset.zero & size;
+    final inclinacion = (((semilla >> 8) % 3) - 1) * 0.25;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment(-1, -1 + inclinacion),
+          end: Alignment(1, 1 - inclinacion),
+          colors: [colores[0], colores[1]],
+        ).createShader(rect),
+    );
+
+    void mancha(Offset centro, double radio, Color color, double alfa) {
+      canvas.drawCircle(
+        centro,
+        radio,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [_a(color, alfa), _a(color, 0)],
+          ).createShader(Rect.fromCircle(center: centro, radius: radio)),
+      );
+    }
+
+    final x1 = 0.15 + ((semilla & 0xFF) / 255) * 0.35;
+    final y1 = 0.10 + (((semilla >> 8) & 0xFF) / 255) * 0.35;
+    final x2 = 0.60 + (((semilla >> 16) & 0xFF) / 255) * 0.25;
+    final y2 = 0.55 + (((semilla >> 24) & 0xFF) / 255) * 0.30;
+    mancha(
+      Offset(r * x1, r * y1),
+      r * (0.62 + ((semilla >> 4) & 7) / 100),
+      colores[2],
+      0.60,
+    );
+    mancha(Offset(r * x2, r * y2), r * 0.55, colores[0], 0.55);
+    mancha(Offset(r * 0.85, r * 0.18), r * 0.35, Colors.white, 0.20);
+
+    final onda = Path()
+      ..moveTo(0, r * (0.60 + ((semilla >> 12) & 7) / 50))
+      ..cubicTo(r * 0.35, r * 0.46, r * 0.68, r * 0.80, r, r * 0.52)
+      ..lineTo(r, r)
+      ..lineTo(0, r)
+      ..close();
+    canvas.drawPath(onda, Paint()..color = _a(colores[1], 0.34));
+
+    final brillo = Path()
+      ..moveTo(-r * 0.1, r * 0.10)
+      ..lineTo(r * 0.45, -r * 0.1)
+      ..lineTo(r * 0.18, r * 0.62)
+      ..lineTo(-r * 0.2, r * 0.5)
+      ..close();
+    canvas.drawPath(brillo, Paint()..color = _a(Colors.white, 0.10));
+  }
+
+  @override
+  bool shouldRepaint(covariant _PintorAurora oldDelegate) =>
+      oldDelegate.semilla != semilla ||
+      oldDelegate.colores[0] != colores[0] ||
+      oldDelegate.colores[1] != colores[1] ||
+      oldDelegate.colores[2] != colores[2];
+}
+
+class _PintorVinilo extends CustomPainter {
+  const _PintorVinilo(this.semilla, this.colores);
+
+  final int semilla;
+  final List<Color> colores;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = size.width;
+    final rect = Offset.zero & size;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [colores[1], colores[0]],
+        ).createShader(rect),
+    );
+
+    final acentoX = 0.14 + ((semilla & 7) / 7) * 0.10;
+    canvas.drawCircle(
+      Offset(r * acentoX, r * 0.18),
+      r * 0.30,
+      Paint()..color = _a(colores[2], 0.40),
+    );
+    canvas.drawCircle(
+      Offset(r * 0.92, r * 0.88),
+      r * 0.34,
+      Paint()..color = _a(Colors.white, 0.10),
+    );
+
+    final centro = Offset(r * 0.5, r * 0.5);
+    final radioDisco = r * 0.41;
+    canvas.drawCircle(
+      centro.translate(0, r * 0.025),
+      radioDisco,
+      Paint()..color = _a(Colors.black, 0.26),
+    );
+    canvas.drawCircle(
+      centro,
+      radioDisco,
+      Paint()..color = const Color(0xFF14121B),
+    );
+
+    final surcos = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = r * 0.008;
+    for (var i = 0; i < 6; i++) {
+      surcos.color = _a(Colors.white, i.isEven ? 0.10 : 0.05);
+      canvas.drawCircle(centro, radioDisco * (0.88 - i * 0.085), surcos);
+    }
+
+    final arcoRadio = radioDisco * 0.72;
+    canvas.drawArc(
+      Rect.fromCircle(center: centro, radius: arcoRadio),
+      -2.5,
+      1.15,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = r * 0.035
+        ..strokeCap = StrokeCap.round
+        ..color = _a(Colors.white, 0.18),
+    );
+    canvas.drawArc(
+      Rect.fromCircle(center: centro, radius: arcoRadio),
+      0.65,
+      0.7,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = r * 0.035
+        ..strokeCap = StrokeCap.round
+        ..color = _a(Colors.white, 0.10),
+    );
+
+    final radioEtiqueta = radioDisco * 0.36;
+    canvas.drawCircle(
+      centro,
+      radioEtiqueta,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [colores[2], colores[0]],
+        ).createShader(
+          Rect.fromCircle(center: centro, radius: radioEtiqueta),
+        ),
+    );
+    canvas.drawCircle(
+      centro,
+      radioDisco * 0.055,
+      Paint()..color = const Color(0xFF14121B),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _PintorVinilo oldDelegate) =>
+      oldDelegate.semilla != semilla ||
+      oldDelegate.colores[0] != colores[0] ||
+      oldDelegate.colores[1] != colores[1] ||
+      oldDelegate.colores[2] != colores[2];
+}
+
+class _PintorMonograma extends CustomPainter {
+  const _PintorMonograma(this.semilla, this.colores);
+
+  final int semilla;
+  final List<Color> colores;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = size.width;
+    final rect = Offset.zero & size;
+    final inclinacion = (((semilla >> 5) % 3) - 1) * 0.25;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment(-1, -1 + inclinacion),
+          end: Alignment(1, 1 - inclinacion),
+          colors: [colores[0], colores[1]],
+        ).createShader(rect),
+    );
+    canvas.drawCircle(
+      Offset(r * 0.82, r * 0.20),
+      r * 0.42,
+      Paint()..color = _a(colores[2], 0.38),
+    );
+    canvas.drawCircle(
+      Offset(r * (0.05 + ((semilla & 7) / 7) * 0.15), r * 0.95),
+      r * 0.48,
+      Paint()..color = _a(Colors.white, 0.10),
+    );
+    canvas.drawCircle(
+      Offset(r * 0.5, r * 0.5),
+      r * 0.36,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = r * 0.025
+        ..color = _a(Colors.white, 0.15),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _PintorMonograma oldDelegate) =>
+      oldDelegate.semilla != semilla ||
+      oldDelegate.colores[0] != colores[0] ||
+      oldDelegate.colores[1] != colores[1] ||
+      oldDelegate.colores[2] != colores[2];
+}
+
 // ======================= Modelo de pista y metadatos =======================
 
 /// Pista con sus etiquetas (ID3 / MP4 / Vorbis) ya leídas.
@@ -1098,23 +1479,23 @@ List<Map<String, Object?>> _leerLoteMetadatos(Map<String, Object?> args) {
 // ======================= App =======================
 
 class MusicaApp extends StatelessWidget {
-  const MusicaApp({super.key, required this.tema});
+  const MusicaApp({super.key, required this.ajustes});
 
-  final ControladorTema tema;
+  final ControladorAjustes ajustes;
 
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: tema,
+      animation: ajustes,
       builder: (context, _) => MaterialApp(
         title: 'Play.py',
         debugShowCheckedModeBanner: false,
-        themeMode: tema.modo,
-        theme: _tema(Brightness.light, tema.acento),
-        darkTheme: _tema(Brightness.dark, tema.acento),
+        themeMode: ajustes.modo,
+        theme: _tema(Brightness.light, ajustes.acento),
+        darkTheme: _tema(Brightness.dark, ajustes.acento),
         themeAnimationDuration: Movimiento.media,
         themeAnimationCurve: Movimiento.curva,
-        home: PlayerPage(tema: tema),
+        home: PlayerPage(ajustes: ajustes),
       ),
     );
   }
@@ -1134,6 +1515,8 @@ const _kShuffleKey = 'rep_aleatorio';
 const _kLoopKey = 'rep_repetir';
 const _kTemaModoKey = 'tema_modo';
 const _kTemaAcentoKey = 'tema_acento';
+const _kPortadasGenerativasKey = 'portadas_generativas';
+const _kPortadasEstiloKey = 'portadas_estilo';
 const _kCacheMetaArchivo = 'metadatos_cache_v1.json';
 
 const _kPortadaAsset = 'assets/cover_default.png';
@@ -1167,9 +1550,9 @@ class _OpcionHoja {
 }
 
 class PlayerPage extends StatefulWidget {
-  const PlayerPage({super.key, required this.tema});
+  const PlayerPage({super.key, required this.ajustes});
 
-  final ControladorTema tema;
+  final ControladorAjustes ajustes;
 
   @override
   State<PlayerPage> createState() => _PlayerPageState();
@@ -1987,18 +2370,19 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   // ---------- Hoja de tema y apariencia ----------
-  Future<void> _abrirTema() {
+  Future<void> _abrirAjustes() {
     final scheme = Theme.of(context).colorScheme;
     final oscuro = Theme.of(context).brightness == Brightness.dark;
 
     return showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: Colors.transparent,
       elevation: 0,
       barrierColor: _a(scheme.scrim, oscuro ? 0.55 : 0.28),
       builder: (ctx) {
         return AnimatedBuilder(
-          animation: widget.tema,
+          animation: widget.ajustes,
           builder: (c, _) {
             final tema = Theme.of(c);
             final scheme = tema.colorScheme;
@@ -2011,7 +2395,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               required IconData material,
               required IconData cupertino,
             }) {
-              final activo = widget.tema.modo == modo;
+              final activo = widget.ajustes.modo == modo;
               return Expanded(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -2022,7 +2406,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                       type: MaterialType.transparency,
                       child: InkWell(
                         borderRadius: BorderRadius.circular(Radios.md),
-                        onTap: () => widget.tema.establecerModo(modo),
+                        onTap: () => widget.ajustes.establecerModo(modo),
                         child: AnimatedContainer(
                           duration: Movimiento.media,
                           curve: Movimiento.curva,
@@ -2071,7 +2455,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             }
 
             Widget opcionAcento(AcentoTema acento) {
-              final activo = widget.tema.acento == acento;
+              final activo = widget.ajustes.acento == acento;
               final previa = _esquema(Brightness.light, acento);
               return Expanded(
                 child: Semantics(
@@ -2080,7 +2464,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   label: 'Color ${acento.nombre}',
                   child: InkWell(
                     borderRadius: BorderRadius.circular(Radios.md),
-                    onTap: () => widget.tema.establecerAcento(acento),
+                    onTap: () => widget.ajustes.establecerAcento(acento),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         vertical: Espacios.xs,
@@ -2148,6 +2532,75 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               );
             }
 
+            Widget opcionEstilo(EstiloPortada estilo) {
+              final activo = widget.ajustes.estiloPortada == estilo;
+              const ejemplo = _Pista(
+                ruta: 'demo',
+                titulo: 'Play.py',
+                artista: 'Play.py',
+                album: 'Play.py',
+              );
+              return Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Semantics(
+                    button: true,
+                    selected: activo,
+                    label: 'Estilo ${estilo.nombre}',
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(Radios.md),
+                      onTap: () =>
+                          widget.ajustes.establecerEstiloPortada(estilo),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: Espacios.xs,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AnimatedContainer(
+                              duration: Movimiento.media,
+                              curve: Movimiento.curva,
+                              padding: const EdgeInsets.all(3),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(Radios.md),
+                                border: Border.all(
+                                  color: activo
+                                      ? scheme.primary
+                                      : Colors.transparent,
+                                  width: 2,
+                                ),
+                                color: activo
+                                    ? _a(scheme.primary, oscuro ? 0.18 : 0.08)
+                                    : null,
+                              ),
+                              child: _PortadaGenerativa(
+                                pista: ejemplo,
+                                tam: 46,
+                                estilo: estilo,
+                              ),
+                            ),
+                            const SizedBox(height: Espacios.xs),
+                            Text(
+                              estilo.nombre,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: texto.labelSmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: activo
+                                    ? scheme.onSurface
+                                    : scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }
+
             return SafeArea(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(
@@ -2157,25 +2610,30 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   Espacios.sm,
                 ),
                 child: _SuperficieHoja(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Center(child: _AsaHoja()),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          Espacios.lg,
-                          Espacios.xxs,
-                          Espacios.lg,
-                          Espacios.sm,
-                        ),
-                        child: Text(
-                          'Tema y apariencia',
-                          style: texto.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: MediaQuery.sizeOf(c).height * 0.85,
+                    ),
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Center(child: _AsaHoja()),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                              Espacios.lg,
+                              Espacios.xxs,
+                              Espacios.lg,
+                              Espacios.sm,
+                            ),
+                            child: Text(
+                              'Ajustes',
+                              style: texto.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
                       Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: Espacios.lg,
@@ -2240,6 +2698,65 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                           ],
                         ),
                       ),
+                      const SizedBox(height: Espacios.lg),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: Espacios.lg,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Portadas generativas',
+                                    style: texto.labelMedium?.copyWith(
+                                      color: scheme.onSurfaceVariant,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Arte único cuando una pista no tiene carátula.',
+                                    style: texto.bodySmall?.copyWith(
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: Espacios.sm),
+                            Switch.adaptive(
+                              value: widget.ajustes.portadasGenerativas,
+                              onChanged: (v) => widget.ajustes
+                                  .establecerPortadasGenerativas(v),
+                            ),
+                          ],
+                        ),
+                      ),
+                      AnimatedOpacity(
+                        duration: Movimiento.media,
+                        curve: Movimiento.curva,
+                        opacity: widget.ajustes.portadasGenerativas ? 1 : 0.45,
+                        child: IgnorePointer(
+                          ignoring: !widget.ajustes.portadasGenerativas,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                              Espacios.sm,
+                              Espacios.sm,
+                              Espacios.sm,
+                              0,
+                            ),
+                            child: Row(
+                              children: [
+                                for (final e in EstiloPortada.values)
+                                  opcionEstilo(e),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(
                           Espacios.xs,
@@ -2270,9 +2787,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   ),
                 ),
               ),
-            );
-          },
+            ),
+          ),
         );
+      },
+    );
       },
     );
   }
@@ -2690,10 +3209,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                 _limpiarCola,
               ),
             _accion(
-              Icons.palette_outlined,
-              CupertinoIcons.paintbrush,
-              'Tema y apariencia',
-              _abrirTema,
+              Icons.settings_outlined,
+              CupertinoIcons.settings,
+              'Ajustes',
+              _abrirAjustes,
             ),
             const SizedBox(width: Espacios.sm),
           ],
@@ -2906,35 +3425,48 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     );
   }
 
-  // ---------- Carátula (la de la pista o tu portada por defecto) ----------
-  Widget _caratula(double tam, {String? portada}) {
+  // ---------- Carátula (la de la pista, generativa o por defecto) ----------
+  Widget _caratula(double tam, {String? portada, _Pista? pista}) {
     final scheme = Theme.of(context).colorScheme;
     final radio = BorderRadius.circular(tam * 0.28);
+    final generada = (pista != null && widget.ajustes.portadasGenerativas)
+        ? _PortadaGenerativa(
+            pista: pista,
+            tam: tam,
+            estilo: widget.ajustes.estiloPortada,
+          )
+        : null;
 
-    final respaldo = Container(
-      width: tam,
-      height: tam,
-      decoration: BoxDecoration(
-        borderRadius: radio,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [scheme.primary, scheme.tertiary],
-        ),
-      ),
-      child: Icon(
-        _icono(context, Icons.music_note_rounded, CupertinoIcons.music_note),
-        color: Colors.white,
-        size: tam * 0.5,
-      ),
-    );
+    if (portada == null && generada != null) return generada;
 
-    final porDefecto = Image.asset(
-      _kPortadaAsset,
-      fit: BoxFit.cover,
-      cacheWidth: (tam * 3).round(),
-      errorBuilder: (c, e, s) => respaldo,
-    );
+    final respaldo =
+        generada ??
+        Container(
+          width: tam,
+          height: tam,
+          decoration: BoxDecoration(
+            borderRadius: radio,
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [scheme.primary, scheme.tertiary],
+            ),
+          ),
+          child: Icon(
+            _icono(context, Icons.music_note_rounded, CupertinoIcons.music_note),
+            color: Colors.white,
+            size: tam * 0.5,
+          ),
+        );
+
+    final porDefecto =
+        generada ??
+        Image.asset(
+          _kPortadaAsset,
+          fit: BoxFit.cover,
+          cacheWidth: (tam * 3).round(),
+          errorBuilder: (c, e, s) => respaldo,
+        );
 
     final Widget imagen = portada == null
         ? porDefecto
@@ -3000,12 +3532,34 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final album = pista.album?.trim() ?? '';
     final tieneSubtitulo = artista.isNotEmpty || album.isNotEmpty;
 
-    // Miniatura: carátula real con ecualizador si está activa; si no, icono.
+    // Miniatura: carátula real, generativa o icono; ecualizador si está activa.
     final Widget leading;
     if (pista.portada != null) {
       leading = Stack(
         children: [
-          _caratula(tamMiniatura, portada: pista.portada),
+          _caratula(tamMiniatura, portada: pista.portada, pista: pista),
+          if (actual)
+            Positioned.fill(
+              child: ClipRRect(
+                borderRadius: radioMiniatura,
+                child: ColoredBox(
+                  color: _a(scheme.scrim, 0.48),
+                  child: const Center(
+                    child: _Ecualizador(color: Colors.white),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+    } else if (widget.ajustes.portadasGenerativas) {
+      leading = Stack(
+        children: [
+          _PortadaGenerativa(
+            pista: pista,
+            tam: tamMiniatura,
+            estilo: widget.ajustes.estiloPortada,
+          ),
           if (actual)
             Positioned.fill(
               child: ClipRRect(
@@ -3218,6 +3772,15 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final tag = estado?.currentSource?.tag;
     final item = tag is MediaItem ? tag : null;
     final portada = item?.extras?['portada'] as String?;
+    _Pista? pistaActual;
+    if (item != null) {
+      for (final p in _pistas) {
+        if (p.ruta == item.id) {
+          pistaActual = p;
+          break;
+        }
+      }
+    }
     final subtitulo = [
       item?.artist,
       item?.album,
@@ -3248,7 +3811,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   ),
                 ],
               ),
-              child: _caratula(tamCaratula, portada: portada),
+              child: _caratula(
+                tamCaratula,
+                portada: portada,
+                pista: pistaActual,
+              ),
             ),
             const SizedBox(width: Espacios.md),
             Expanded(
