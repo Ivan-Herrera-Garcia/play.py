@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <!-- Descargas directas activas mientras la app está en segundo plano. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <!-- El visualizador opcional usa android.media.audiofx.Visualizer sobre el
          audio de la propia app; Android exige RECORD_AUDIO para leer el espectro. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
@@ -51,6 +54,16 @@
                 <action android:name="android.media.browse.MediaBrowserService"/>
             </intent-filter>
         </service>
+
+        <!-- Solo mantiene vivo el proceso mientras hay descargas activas y
+             muestra su progreso. La descarga corre en Dart; este servicio no
+             recibe URLs ni datos de archivos. -->
+        <service
+            android:name=".ServicioDescargas"
+            android:foregroundServiceType="dataSync"
+            android:exported="false"
+            android:stopWithTask="false"
+            tools:ignore="Instantiatable"/>
 
         <!-- MediaButtonReceiver no exportado (Lab 1c): el sistema sigue pudiendo
              entregar botones multimedia vía MediaSession y el PendingIntent de la

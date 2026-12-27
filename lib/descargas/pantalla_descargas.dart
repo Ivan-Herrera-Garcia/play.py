@@ -12,6 +12,7 @@ import '../ui/widgets_base.dart';
 import 'almacen_descargas.dart';
 import 'cliente_descarga.dart';
 import 'errores.dart';
+import 'foreground_descarga.dart';
 import 'validador_url.dart';
 
 enum _EstadoTarea { pendiente, descargando, error }
@@ -55,6 +56,8 @@ class _PantallaDescargasState extends State<PantallaDescargas> {
   int _siguienteId = 1;
   int _enCurso = 0;
   DateTime _ultimoPintado = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _fondoIniciado = false;
+  DateTime _ultimoFondo = DateTime.fromMillisecondsSinceEpoch(0);
 
   @override
   void initState() {
@@ -68,6 +71,9 @@ class _PantallaDescargasState extends State<PantallaDescargas> {
       if (t.estado != _EstadoTarea.error) {
         t.cancelacion.cancelar();
       }
+    }
+    if (_fondoIniciado) {
+      unawaited(FondoDescargas.detener());
     }
     _urlCtrl.dispose();
     super.dispose();
@@ -112,6 +118,8 @@ class _PantallaDescargasState extends State<PantallaDescargas> {
         _tareas.add(tarea);
         _urlCtrl.clear();
       });
+      await _asegurarFondo();
+      if (!mounted) return;
       _procesarCola();
     } on ErrorDescarga catch (e) {
       if (!mounted) return;
@@ -122,6 +130,62 @@ class _PantallaDescargasState extends State<PantallaDescargas> {
     } finally {
       if (mounted) setState(() => _validando = false);
     }
+  }
+
+  Future<void> _asegurarFondo() async {
+    if (_fondoIniciado || !Platform.isAndroid) return;
+    final ok = await FondoDescargas.iniciar();
+    if (!mounted) return;
+    if (ok) {
+      _fondoIniciado = true;
+    } else {
+      _aviso(
+        'Sin permiso de notificaciones: la descarga solo continúa con la app abierta.',
+      );
+    }
+  }
+
+  Future<void> _detenerFondo() async {
+    if (!_fondoIniciado) return;
+    _fondoIniciado = false;
+    await FondoDescargas.detener();
+  }
+
+  bool get _hayTrabajo => _tareas.any(
+    (t) =>
+        t.estado == _EstadoTarea.pendiente ||
+        t.estado == _EstadoTarea.descargando,
+  );
+
+  int? _porcentajeGlobal() {
+    var recibidos = 0;
+    var total = 0;
+    for (final t in _tareas) {
+      if (t.estado != _EstadoTarea.descargando) continue;
+      final tTotal = t.total;
+      if (tTotal == null || tTotal <= 0) return null;
+      recibidos += t.recibidos;
+      total += tTotal;
+    }
+    if (total <= 0) return null;
+    return ((recibidos / total) * 100).round().clamp(0, 100);
+  }
+
+  void _refrescarFondo({bool forzar = false}) {
+    if (!_fondoIniciado) return;
+    if (!_hayTrabajo) {
+      unawaited(_detenerFondo());
+      return;
+    }
+    final ahora = DateTime.now();
+    if (!forzar &&
+        ahora.difference(_ultimoFondo) <
+            const Duration(milliseconds: 500)) {
+      return;
+    }
+    final pct = _porcentajeGlobal();
+    _ultimoFondo = ahora;
+    unawaited(FondoDescargas.actualizar(pct));
   }
 
   void _procesarCola() {
@@ -139,6 +203,11 @@ class _PantallaDescargasState extends State<PantallaDescargas> {
       tarea.estado = _EstadoTarea.descargando;
       _enCurso++;
       unawaited(_ejecutar(tarea));
+    }
+    if (_hayTrabajo) {
+      _refrescarFondo(forzar: true);
+    } else {
+      unawaited(_detenerFondo());
     }
     setState(() {});
   }
@@ -167,6 +236,7 @@ class _PantallaDescargasState extends State<PantallaDescargas> {
             _ultimoPintado = ahora;
             setState(() {});
           }
+          _refrescarFondo();
         },
       );
       _enCurso = (_enCurso - 1).clamp(0, 2);
@@ -211,7 +281,7 @@ class _PantallaDescargasState extends State<PantallaDescargas> {
     setState(() => _tareas.remove(tarea));
   }
 
-  void _reintentar(_TareaDescarga tarea) {
+  Future<void> _reintentar(_TareaDescarga tarea) async {
     setState(() {
       tarea.estado = _EstadoTarea.pendiente;
       tarea.error = null;
@@ -219,6 +289,8 @@ class _PantallaDescargasState extends State<PantallaDescargas> {
       tarea.total = null;
       tarea.cancelacion = CancelacionDescarga();
     });
+    await _asegurarFondo();
+    if (!mounted) return;
     _procesarCola();
   }
 

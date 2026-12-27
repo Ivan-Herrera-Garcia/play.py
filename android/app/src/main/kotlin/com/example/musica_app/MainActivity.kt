@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
+import androidx.core.content.ContextCompat
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -23,6 +24,7 @@ class MainActivity : AudioServiceActivity() {
     private val dirChannel = "musica_app/dir"
     private val visualizadorChannel = "musica_app/visualizador"
     private val visualizadorDatosChannel = "musica_app/visualizador_datos"
+    private val descargasChannel = "musica_app/descargas_fondo"
     private val requestCodeDir = 7421
     private var pendingDirResult: MethodChannel.Result? = null
     private var visualizador: Visualizer? = null
@@ -32,6 +34,51 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, descargasChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "iniciar" -> {
+                        try {
+                            val intent = Intent(this, ServicioDescargas::class.java).apply {
+                                action = ServicioDescargas.ACCION_INICIAR
+                                putExtra(ServicioDescargas.EXTRA_PROGRESO, -1)
+                            }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                ContextCompat.startForegroundService(this, intent)
+                            } else {
+                                startService(intent)
+                            }
+                            result.success(null)
+                        } catch (e: Exception) {
+                            result.error("sin_foreground", e.localizedMessage, null)
+                        }
+                    }
+                    "actualizar" -> {
+                        try {
+                            val progreso = (call.argument<Int>("progreso") ?: -1)
+                                .coerceIn(-1, 100)
+                            val intent = Intent(this, ServicioDescargas::class.java).apply {
+                                action = ServicioDescargas.ACCION_ACTUALIZAR
+                                putExtra(ServicioDescargas.EXTRA_PROGRESO, progreso)
+                            }
+                            startService(intent)
+                        } catch (_: Exception) {
+                        }
+                        result.success(null)
+                    }
+                    "detener" -> {
+                        try {
+                            stopService(Intent(this, ServicioDescargas::class.java))
+                        } catch (_: Exception) {
+                        }
+                        result.success(null)
+                    }
+                    "consumirInterrupcion" -> {
+                        result.success(ServicioDescargas.consumirInterrupcion())
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, dirChannel)
             .setMethodCallHandler { call, result ->
                 if (call.method == "elegirDirectorio") {
@@ -208,6 +255,10 @@ class MainActivity : AudioServiceActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         detenerVisualizador()
         visualizadorSink = null
+        try {
+            stopService(Intent(this, ServicioDescargas::class.java))
+        } catch (_: Exception) {
+        }
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
