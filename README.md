@@ -41,23 +41,75 @@ El repositorio incluye además **`music.py`**, una herramienta en Python para de
 * **Pantalla completa “Ahora suena”:** al tocar el encabezado del panel se abre una vista con portada animada, progreso y controles; el visualizador del panel se oculta para no duplicarlo.
 * **Carátulas opcionales con Deezer:** apagado por defecto (`descargar_caratulas`); busca por artista/álbum en la API pública de Deezer por HTTPS con validación de tipo, dimensiones y tamaño antes de guardar la carátula.
 
-#### Capturas del rediseño (Pixel_9, Android 15)
+#### Galería del rediseño (Pixel_9, Android 15)
 
-| Inicio (oscuro) | “Ahora suena” | “Ahora suena” con visualizador |
-|---|---|---|
-| ![Inicio oscuro](docs/capturas/visual/01-inicio-oscuro.png) | ![Ahora suena](docs/capturas/visual/02-ahora-suena.png) | ![Ahora suena con visualizador](docs/capturas/visual/09-ahora-suena-visualizador.png) |
+Capturas reales del emulador Pixel_9 con Android 15. Cada tarjeta muestra la imagen con su título y una descripción breve; toca una imagen para verla a tamaño completo.
 
-| Ajustes (oscuro) | Ajustes (claro) | Inicio (claro) |
-|---|---|---|
-| ![Ajustes oscuro](docs/capturas/visual/03-ajustes.png) | ![Ajustes claro](docs/capturas/visual/04-ajustes-claro.png) | ![Inicio claro](docs/capturas/visual/05-inicio-claro.png) |
+**Temas y reproductor**
 
-| Portadas Vinilo | Portadas Monograma | Visualizador activo en el panel |
-|---|---|---|
-| ![Portadas Vinilo](docs/capturas/visual/11-portadas-vinilo.png) | ![Portadas Monograma](docs/capturas/visual/12-portadas-monograma.png) | ![Visualizador activo](docs/capturas/visual/08-visualizador-activo.png) |
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/capturas/visual/01-inicio-oscuro.png" width="250" alt="Inicio en tema oscuro"><br>
+      <sub><b>Inicio · oscuro</b><br>Tema oscuro con acento <i>Aurora</i>: cola con portadas generativas y aviso al agregar a la cola.</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/capturas/visual/05-inicio-claro.png" width="250" alt="Inicio en tema claro"><br>
+      <sub><b>Inicio · claro</b><br>El mismo inicio en apariencia clara; el acento tiñe tarjetas, iconos y controles.</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/capturas/visual/03-ajustes.png" width="250" alt="Ajustes en tema oscuro"><br>
+      <sub><b>Ajustes · oscuro</b><br>Apariencia, color de acento, portadas generativas, visualizador y descarga de carátulas.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/capturas/visual/04-ajustes-claro.png" width="250" alt="Ajustes en tema claro"><br>
+      <sub><b>Ajustes · claro</b><br>Los mismos ajustes en tema claro; cada cambio se aplica al instante y se guarda.</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/capturas/visual/02-ahora-suena.png" width="250" alt="Pantalla completa Ahora suena"><br>
+      <sub><b>“Ahora suena”</b><br>Pantalla completa al tocar el encabezado del panel: portada grande animada, progreso y controles; se congela en pausa.</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/capturas/visual/09-ahora-suena-visualizador.png" width="250" alt="Ahora suena con visualizador"><br>
+      <sub><b>“Ahora suena” con visualizador</b><br>El visualizador se dibuja a altura grande bajo la portada y se oculta el del panel para no duplicarlo.</sub>
+    </td>
+  </tr>
+</table>
 
-| Consentimiento del visualizador | Permiso de micrófono (Android) | Consentimiento para descargar carátulas |
-|---|---|---|
-| ![Consentimiento visualizador](docs/capturas/visual/06-visualizador-consentimiento.png) | ![Permiso de micrófono](docs/capturas/visual/07-permiso-microfono.png) | ![Consentimiento carátulas](docs/capturas/visual/10-caratulas-consentimiento.png) |
+**Portadas generativas, visualizador y permisos**
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/capturas/visual/11-portadas-vinilo.png" width="250" alt="Cola con portadas estilo Vinilo"><br>
+      <sub><b>Portadas · Vinilo</b><br>Estilo Vinilo: disco con surcos para las pistas que no tienen carátula.</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/capturas/visual/12-portadas-monograma.png" width="250" alt="Cola con portadas estilo Monograma"><br>
+      <sub><b>Portadas · Monograma</b><br>Estilo Monograma: la inicial de la pista sobre un fondo de color.</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/capturas/visual/08-visualizador-activo.png" width="250" alt="Visualizador activo en el panel"><br>
+      <sub><b>Visualizador en el panel</b><br>Barras reactivas al audio real mientras suena la pista (Android).</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/capturas/visual/06-visualizador-consentimiento.png" width="250" alt="Aviso antes de activar el visualizador"><br>
+      <sub><b>Aviso del visualizador</b><br>Explica que Android pide micrófono para leer el espectro y que Play.py <b>no graba ni guarda audio</b>.</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/capturas/visual/07-permiso-microfono.png" width="250" alt="Permiso de micrófono de Android"><br>
+      <sub><b>Permiso de micrófono</b><br>Diálogo estándar de Android; solo aparece al activar el visualizador.</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/capturas/visual/10-caratulas-consentimiento.png" width="250" alt="Consentimiento para descargar carátulas"><br>
+      <sub><b>Consentimiento de carátulas</b><br>Opt-in de Deezer: solo se envían artista y álbum, nunca tus archivos de audio.</sub>
+    </td>
+  </tr>
+</table>
 
 #### Qué hace cada ajuste
 
@@ -77,13 +129,35 @@ El repositorio incluye además **`music.py`**, una herramienta en Python para de
 * En **Android**, la descarga sigue en segundo plano mediante un `foreground service` tipo `dataSync` con notificación de progreso (requiere permiso de notificaciones en Android 13+; si se niega, solo continúa con la app abierta). En **iOS** continúa solo mientras la app está activa.
 * **Uso responsable:** descarga únicamente contenido que tengas derecho a usar.
 
-| Pantalla de Descargas | Descarga en progreso |
-|---|---|
-| ![Pantalla de Descargas](docs/capturas/descargas/01-pantalla-descargas.png) | ![Descarga en progreso](docs/capturas/descargas/02-descarga-en-progreso.png) |
+#### Capturas de Descargas (Pixel_9, Android 15)
 
-| Notificación en segundo plano (Android) | Error de URL | Canción en la cola |
-|---|---|---|
-| ![Notificación de descarga](docs/capturas/descargas/03-notificacion-segundo-plano.png) | ![Error de URL](docs/capturas/descargas/04-error-url.png) | ![Cola con descarga](docs/capturas/descargas/05-cola-con-descarga.png) |
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/capturas/descargas/01-pantalla-descargas.png" width="250" alt="Pantalla de Descargas"><br>
+      <sub><b>Pantalla de Descargas</b><br>Campo para la URL y lista de archivos ya descargados, con botones para reproducir a continuación o agregar a la cola.</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/capturas/descargas/02-descarga-en-progreso.png" width="250" alt="Descarga en progreso"><br>
+      <sub><b>Descarga en progreso</b><br>Porcentaje, tamaño descargado y botón para cancelar; al cancelar se borra el archivo parcial.</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/capturas/descargas/03-notificacion-segundo-plano.png" width="250" alt="Notificación de descarga en segundo plano"><br>
+      <sub><b>Progreso en segundo plano (Android)</b><br>Notificación del foreground service tipo dataSync; es genérica, sin URLs ni nombres de archivo.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/capturas/descargas/04-error-url.png" width="250" alt="Error de URL no HTTPS"><br>
+      <sub><b>URL rechazada</b><br>Validación al instante: un enlace http:// muestra «Solo se admiten URLs HTTPS.» antes de descargar.</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/capturas/descargas/05-cola-con-descarga.png" width="250" alt="Canción descargada en la cola"><br>
+      <sub><b>Canción en la cola</b><br>La pista descargada se agrega a la cola y queda lista para reproducir.</sub>
+    </td>
+    <td width="33%"></td>
+  </tr>
+</table>
 
 ## Stack técnico
 
