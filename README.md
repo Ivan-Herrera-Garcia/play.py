@@ -35,7 +35,28 @@ El repositorio incluye además **`music.py`**, una herramienta en Python para de
 ### Interfaz
 * **iPhone:** estilo *glass* (desenfoque, translúcidos y bordes de luz), íconos Cupertino y scroll con rebote.
 * **Android:** Material 3 con panel de reproducción elevado, botón de play expresivo y tarjetas tonales.
-* Tema claro/oscuro automático (`ThemeMode.system`).
+* **Temas:** claro / oscuro / sistema (`tema_modo`) y acento configurable (`Aurora`, `Océano`, `Bosque`, `Atardecer`; `tema_acento`). `Aurora` conserva la paleta curada original.
+* **Portadas generativas:** para pistas sin carátula se dibuja una portada determinista (`Aurora`, `Vinilo` o `Monograma`) configurable y apagable (`portadas_generativas`, `portadas_estilo`); si está desactivado se usa `assets/cover_default.png`.
+* **Visualizador opcional:** barras reactivas al audio en el panel (apagado por defecto, `visualizador_activo`). En Android usa `android.media.audiofx.Visualizer` sobre la sesión de `just_audio` y pide `RECORD_AUDIO` solo al activarlo; en iOS usa una animación sintética. No persiste datos del espectro.
+* **Pantalla completa “Ahora suena”:** al tocar el encabezado del panel se abre una vista con portada animada, progreso y controles; el visualizador del panel se oculta para no duplicarlo.
+* **Carátulas opcionales con Deezer:** apagado por defecto (`descargar_caratulas`); busca por artista/álbum en la API pública de Deezer por HTTPS con validación de tipo, dimensiones y tamaño antes de guardar la carátula.
+
+### Descargas directas por URL
+* Pantalla **Descargas** propia (desde `Agregar canciones` o el estado vacío).
+* Acepta **solo URLs HTTPS directas** a archivos de audio (MP3, M4A/AAC, FLAC, OGG/Opus, WAV); no descarga de YouTube, Spotify ni servicios con DRM.
+* Valida esquema HTTPS, puerto estándar, ausencia de credenciales, IPs privadas/locales (SSRF), redirecciones (máx. 5, revalidadas), `Content-Type`, **magic bytes**, nombre de archivo saneado y límite de **100 MB** por archivo.
+* Hasta **2 descargas concurrentes**, con progreso, cancelación, reintento y errores en español.
+* Se guardan en la **carpeta privada** de la app (`Documents/descargas/`), no en la carpeta pública del sistema; se pueden agregar a la cola o reproducir a continuación desde la misma pantalla.
+* En **Android**, la descarga sigue en segundo plano mediante un `foreground service` tipo `dataSync` con notificación de progreso (requiere permiso de notificaciones en Android 13+; si se niega, solo continúa con la app abierta). En **iOS** continúa solo mientras la app está activa.
+* **Uso responsable:** descarga únicamente contenido que tengas derecho a usar.
+
+| Pantalla de Descargas | Descarga en progreso |
+|---|---|
+| ![Pantalla de Descargas](docs/capturas/descargas/01-pantalla-descargas.png) | ![Descarga en progreso](docs/capturas/descargas/02-descarga-en-progreso.png) |
+
+| Notificación en segundo plano (Android) | Error de URL | Canción en la cola |
+|---|---|---|
+| ![Notificación de descarga](docs/capturas/descargas/03-notificacion-segundo-plano.png) | ![Error de URL](docs/capturas/descargas/04-error-url.png) | ![Cola con descarga](docs/capturas/descargas/05-cola-con-descarga.png) |
 
 ## Stack técnico
 
@@ -63,7 +84,7 @@ El repositorio incluye además **`music.py`**, una herramienta en Python para de
 
 2. **Android:**
    * `MainActivity` heredando de `AudioServiceActivity` (`com.ryanheise.audioservice.AudioServiceActivity`).
-   * Permisos (`READ_MEDIA_AUDIO`, `READ_EXTERNAL_STORAGE` hasta Android 12, `WAKE_LOCK`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`) y servicio/receiver de `audio_service` en `android/app/src/main/AndroidManifest.xml` (`AudioService` y `MediaButtonReceiver` con `android:exported="false"`; ver Lab 1b/1c).
+   * Permisos (`READ_MEDIA_AUDIO`, `READ_EXTERNAL_STORAGE` hasta Android 12, `WAKE_LOCK`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS`, `RECORD_AUDIO` solo para el visualizador opcional, `INTERNET` para carátulas opcionales y descargas directas) y servicios/receiver de `audio_service` en `android/app/src/main/AndroidManifest.xml` (`AudioService` y `MediaButtonReceiver` con `android:exported="false"`; ver Lab 1b/1c), más el servicio no exportado `ServicioDescargas` (`foregroundServiceType="dataSync"`).
 
 3. **iOS:**
    * Background Mode de audio en `ios/Runner/Info.plist`:
@@ -115,13 +136,14 @@ Script complementario para armar tu biblioteca: lee una playlist (o un video) de
 ### Instalar dependencias
 
 ```bash
-python3 -m pip install -r requirements.txt
+python3 -m pip install -r requirements.py
 ```
 
-Contenido de `requirements.txt`:
+Contenido de `requirements.py`:
 
 ```
-yt-dlp[default]
+yt-dlp>=2025.1.1
+certifi>=2024.12.14
 ```
 
 ### Uso
@@ -170,6 +192,8 @@ python3 music.py "https://www.youtube.com/playlist?list=<ID_DE_LA_PLAYLIST>" --o
 * **Primera carga de carpetas grandes:** leer las etiquetas de miles de archivos tarda la primera vez; después se usa la caché.
 * **Archivos sin etiquetas:** si un MP3 no trae metadatos, se muestra el nombre del archivo y la carátula por defecto.
 * **Archivos en la nube:** pistas no descargadas localmente pueden no existir en disco al validar `File(ruta).existsSync()`.
+* **Descargas directas:** solo links HTTPS a archivos de audio; no se extrae audio de YouTube, Spotify ni contenido con DRM. No hay reanudación por rangos: si cancelas o falla, el `.part` se borra y el reintento empieza de cero. Se guardan en almacenamiento privado de la app y se borran al desinstalar o limpiar datos.
+* **Segundo plano en descargas:** en Android depende del permiso de notificaciones y del `foreground service` `dataSync` (sujeto a los límites de Android 15+); en iOS solo continúa con la app activa. Si se niega el permiso o la app se cierra, se limpian los temporales y se pierde el avance en curso.
 
 ## Contribuir y licencia
 

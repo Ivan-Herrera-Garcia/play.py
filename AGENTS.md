@@ -2,8 +2,8 @@
 # AGENTS.md
 
 ## Versión
-- **Versión:** 1.0.0
-- **Fecha:** 2026-12-25
+- **Versión:** 1.1.0
+- **Fecha:** 2026-12-27
 - **Autor:** Quetzal (Arquitecto de Software)
 
 ## Comandos
@@ -16,7 +16,8 @@
 
 ## Arquitectura
 
-- **Toda la app Dart vive en `lib/main.dart`** (~1860 líneas): init de audio, modelo `_Pista`, caché de metadatos, persistencia, lógica de cola y toda la UI. No hay otras carpetas en `lib/`.
+- `lib/main.dart` contiene el bootstrap, la pantalla principal/cola y el estado del reproductor. Módulos extraídos: `lib/tema/tema.dart` (tokens y tema), `lib/modelos/pista.dart` (`Pista`), `lib/ui/widgets_base.dart` (widgets base), `lib/ui/portadas.dart` (portadas generativas) y `lib/descargas/` (feature de descargas: `validador_url.dart`, `cliente_descarga.dart`, `almacen_descargas.dart`, `errores.dart`, `foreground_descarga.dart`, `pantalla_descargas.dart`). Al agregar código nuevo, prefiere un módulo en vez de inflar `main.dart`.
+- `package:material_ui` está en `pubspec.yaml`, pero `main.dart` sigue importando `package:flutter/material.dart`; no mezcles tipos `ThemeData`/widgets entre ambos paquetes (los tipos no son compatibles). Los archivos nuevos usan `flutter/material.dart` con `// ignore: deprecated_member_use` y `// TODO` de migración.
 - Identificadores, comentarios y textos de UI están en **español**; los helpers/clases privados usan prefijo `_`. Mantén el idioma y el estilo.
 - Solo **Android e iOS** están configurados de verdad. `linux/`, `macos/`, `web/` y `windows/` son scaffolding de `flutter create`; no asumas que compilan ni que la reproducción en segundo plano funcione ahí.
 - `.metadata` marca `lib/main.dart` y `ios/Runner.xcodeproj/project.pbxproj` como *unmanaged* para `flutter migrate`: no reorganices el proyecto como si fuera un template estándar.
@@ -39,7 +40,7 @@
 
 ## Configuración nativa que no debes romper
 
-- `android/.../MainActivity.kt` debe seguir heredando de `AudioServiceActivity` (`com.ryanheise.audioservice`), y `AndroidManifest.xml` conserva permisos (`READ_MEDIA_AUDIO`, `READ_EXTERNAL_STORAGE` maxSdk 32, `WAKE_LOCK`, `FOREGROUND_SERVICE*`, `RECORD_AUDIO` solo para el visualizador opcional e `INTERNET` solo para la descarga opcional de carátulas; `usesCleartextTraffic="false"`) y servicio/receiver de `audio_service` (ambos con `android:exported="false"`: `AudioService` desde Lab 1b y `MediaButtonReceiver` desde Lab 1c; no revertir sin repetir el laboratorio). `MainActivity.kt` también registra el `MethodChannel` `musica_app/dir` (`elegirDirectorio`) para el selector de carpeta SAF y los canales del visualizador (`musica_app/visualizador` con `iniciar`/`detener` y `musica_app/visualizador_datos` por `EventChannel`); mantén `super.configureFlutterEngine(...)`, el reenvío de `onActivityResult` a `super` para los demás request codes y libera el `Visualizer` en `onPause`/`onStop`/`onDestroy`/`cleanUpFlutterEngine`.
+- `android/.../MainActivity.kt` debe seguir heredando de `AudioServiceActivity` (`com.ryanheise.audioservice`), y `AndroidManifest.xml` conserva permisos (`READ_MEDIA_AUDIO`, `READ_EXTERNAL_STORAGE` maxSdk 32, `WAKE_LOCK`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS`, `RECORD_AUDIO` solo para el visualizador opcional, `INTERNET` para carátulas/descargas; `usesCleartextTraffic="false"`) y servicio/receiver de `audio_service` (ambos con `android:exported="false"`: `AudioService` desde Lab 1b y `MediaButtonReceiver` desde Lab 1c; no revertir sin repetir el laboratorio). También existe el servicio no exportado `ServicioDescargas` (`foregroundServiceType="dataSync"`, `stopWithTask="false"`), que solo mantiene vivo el proceso y muestra progreso/porcentaje genérico en la notificación (canal `com.ivan.musica.channel.descargas`, ID `4712`); no recibe URLs ni nombres de archivo. `MainActivity.kt` registra `musica_app/dir` (`elegirDirectorio`), los canales del visualizador (`musica_app/visualizador` con `iniciar`/`detener` y `musica_app/visualizador_datos` por `EventChannel`) y `musica_app/descargas_fondo` (`iniciar`/`actualizar`/`detener`/`consumirInterrupcion`); mantén `super.configureFlutterEngine(...)`, el reenvío de `onActivityResult` a `super` para los demás request codes y libera el `Visualizer` en `onPause`/`onStop`/`onDestroy`/`cleanUpFlutterEngine`. En `cleanUpFlutterEngine` también se detiene `ServicioDescargas`; `onTaskRemoved`/`onTimeout` del servicio lo detienen y marcan interrupción (ver revisión de Kukulkán sobre FGS `dataSync`).
 - `ios/Runner/Info.plist` requiere `UIBackgroundModes` con `audio`.
 - `main()` inicializa `AudioSession` y `JustAudioBackground.init(...)` antes de `runApp`; el canal de notificación Android es `com.ivan.musica.channel.audio`.
 
@@ -52,6 +53,7 @@
 - Caché de metadatos: JSON `metadatos_cache_v1.json` en `getApplicationSupportDirectory()`, validado por tamaño + `mtime` de cada archivo. Carátulas deduplicadas por hash en `<support>/portadas/`. Si cambias los campos de `_Pista.toMap()`/`fromMap()` o el formato de portadas, **incrementa la versión del nombre** (`_v1` → `_v2`).
 - La portada por defecto se copia a `getTemporaryDirectory()` como `cover_default_v1.png` desde el asset `assets/cover_default.png`; cualquier asset nuevo debe declararse en `pubspec.yaml`.
 - La lectura de etiquetas corre en un Isolate vía `compute(_leerLoteMetadatos, ...)` en lotes de 40; no llames a `readMetadata` directo en el hilo de UI para listas grandes.
+- Descargas directas (`lib/descargas/`): carpeta privada `getApplicationDocumentsDirectory()/descargas/`, sin permisos de almacenamiento ni SAF. Solo HTTPS estándar; el cliente valida IP pública, redirecciones revalidadas (máx. 5), `Content-Type`/magic bytes, nombre saneado, 100 MB por archivo, 2 concurrentes, `.part` con renombrado atómico y borrado al cancelar/fallar. Al abrir el almacén se limpian los `.part` huérfanos. Los archivos no se registran en `SharedPreferences`: se listan del directorio y se agregan a la cola con `_agregarRutas`. El foreground Android usa `FondoDescargas` (`MethodChannel`), solicita `POST_NOTIFICATIONS` solo al iniciar la primera descarga y degrada a solo-primer-plano si se niega; no hay equivalent en iOS. Capturas de documentación en `docs/capturas/descargas/` (Pixel_9).
 
 ## Laboratorio de seguridad
 
