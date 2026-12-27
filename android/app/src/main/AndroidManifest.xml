@@ -9,11 +9,14 @@
     <!-- El visualizador opcional usa android.media.audiofx.Visualizer sobre el
          audio de la propia app; Android exige RECORD_AUDIO para leer el espectro. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- Descarga opcional de carátulas (apagada por defecto; solo HTTPS a iTunes/mzstatic). -->
+    <uses-permission android:name="android.permission.INTERNET"/>
 
     <application
         android:label="musica_app"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:usesCleartextTraffic="false">
         <activity
             android:name=".MainActivity"
             android:exported="true"

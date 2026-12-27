@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' show min, pi, sin;
-import 'dart:typed_data' show Uint8List;
+import 'dart:typed_data' show BytesBuilder, Uint8List;
 import 'dart:ui' as ui;
 
 import 'package:audio_metadata_reader/audio_metadata_reader.dart'
@@ -417,12 +417,14 @@ class ControladorAjustes extends ChangeNotifier {
   bool _portadasGenerativas = true;
   EstiloPortada _estiloPortada = EstiloPortada.aurora;
   bool _visualizadorActivo = false;
+  bool _descargarCaratulas = false;
 
   ThemeMode get modo => _modo;
   AcentoTema get acento => _acento;
   bool get portadasGenerativas => _portadasGenerativas;
   EstiloPortada get estiloPortada => _estiloPortada;
   bool get visualizadorActivo => _visualizadorActivo;
+  bool get descargarCaratulas => _descargarCaratulas;
 
   Future<void> cargar() async {
     try {
@@ -432,6 +434,7 @@ class ControladorAjustes extends ChangeNotifier {
       final portadasGuardadas = prefs.getBool(_kPortadasGenerativasKey);
       final estiloGuardado = prefs.getString(_kPortadasEstiloKey);
       final visualizadorGuardado = prefs.getBool(_kVisualizadorKey);
+      final descargarCaratulasGuardado = prefs.getBool(_kDescargarCaratulasKey);
       for (final m in ThemeMode.values) {
         if (m.name == modoGuardado) {
           _modo = m;
@@ -455,6 +458,9 @@ class ControladorAjustes extends ChangeNotifier {
       }
       if (visualizadorGuardado != null) {
         _visualizadorActivo = visualizadorGuardado;
+      }
+      if (descargarCaratulasGuardado != null) {
+        _descargarCaratulas = descargarCaratulasGuardado;
       }
       notifyListeners();
     } catch (e) {
@@ -519,6 +525,18 @@ class ControladorAjustes extends ChangeNotifier {
       await prefs.setBool(_kVisualizadorKey, activo);
     } catch (e) {
       debugPrint('No se pudo guardar el ajuste del visualizador: $e');
+    }
+  }
+
+  Future<void> establecerDescargarCaratulas(bool activo) async {
+    if (_descargarCaratulas == activo) return;
+    _descargarCaratulas = activo;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_kDescargarCaratulasKey, activo);
+    } catch (e) {
+      debugPrint('No se pudo guardar el ajuste de descarga de carátulas: $e');
     }
   }
 }
@@ -1664,6 +1682,17 @@ class _Pista {
     'mod': mod,
   };
 
+  _Pista copyWith({String? portada}) => _Pista(
+    ruta: ruta,
+    titulo: titulo,
+    artista: artista,
+    album: album,
+    duracion: duracion,
+    portada: portada ?? this.portada,
+    tam: tam,
+    mod: mod,
+  );
+
   factory _Pista.fromMap(Map<String, Object?> m) {
     String? limpio(Object? v) {
       final s = (v as String?)?.trim();
@@ -1702,6 +1731,139 @@ String? _guardarPortada(Uint8List bytes, String mime, String dirPortadas) {
       archivo.writeAsBytesSync(bytes, flush: true);
     }
     return archivo.path;
+  } catch (_) {
+    return null;
+  }
+}
+
+class _LimiteApiAlcanzado implements Exception {
+  const _LimiteApiAlcanzado();
+}
+
+String _normalizarTexto(String entrada) {
+  const conAcento = 'áàäâãéèëêíìïîóòöôõúùüûñç';
+  const sinAcento = 'aaaaaeeeeiiiiooooouuuunc';
+  final minusculas = entrada.toLowerCase();
+  final buffer = StringBuffer();
+  for (final rune in minusculas.runes) {
+    final caracter = String.fromCharCode(rune);
+    final indice = conAcento.indexOf(caracter);
+    if (indice >= 0) {
+      buffer.write(sinAcento[indice]);
+    } else if (RegExp(r'[a-z0-9]').hasMatch(caracter)) {
+      buffer.write(caracter);
+    } else {
+      buffer.write(' ');
+    }
+  }
+  return buffer
+      .toString()
+      .split(RegExp(r'\s+'))
+      .where((t) => t.isNotEmpty)
+      .join(' ');
+}
+
+bool _parecido(String consulta, String valor) {
+  final a = _normalizarTexto(consulta);
+  final b = _normalizarTexto(valor);
+  if (a.isEmpty || b.isEmpty) return false;
+  if (a == b || a.contains(b) || b.contains(a)) return true;
+  final ta = a.split(' ').where((t) => t.length > 2).toSet();
+  final tb = b.split(' ').where((t) => t.length > 2).toSet();
+  if (ta.isEmpty || tb.isEmpty) return false;
+  final comunes = ta.intersection(tb).length;
+  final menor = ta.length < tb.length ? ta.length : tb.length;
+  return comunes / menor >= 0.6;
+}
+
+String _limpiarTermino(String valor) {
+  final sinControl = valor.replaceAll(RegExp(r'[\x00-\x1F\x7F]'), ' ').trim();
+  if (sinControl.length <= 200) return sinControl;
+  return sinControl.substring(0, 200).trim();
+}
+
+({int ancho, int alto})? _medidasImagen(Uint8List bytes) {
+  // PNG: firma + IHDR (ancho y alto big-endian en bytes 16..23).
+  if (bytes.length >= 24 &&
+      bytes[0] == 0x89 &&
+      bytes[1] == 0x50 &&
+      bytes[2] == 0x4E &&
+      bytes[3] == 0x47 &&
+      bytes[12] == 0x49 &&
+      bytes[13] == 0x48 &&
+      bytes[14] == 0x44 &&
+      bytes[15] == 0x52) {
+    final ancho =
+        (bytes[16] << 24) | (bytes[17] << 16) | (bytes[18] << 8) | bytes[19];
+    final alto =
+        (bytes[20] << 24) | (bytes[21] << 16) | (bytes[22] << 8) | bytes[23];
+    return (ancho: ancho, alto: alto);
+  }
+  // JPEG: recorrer segmentos hasta un marcador SOF.
+  if (bytes.length >= 4 && bytes[0] == 0xFF && bytes[1] == 0xD8) {
+    var i = 2;
+    while (i + 9 < bytes.length) {
+      if (bytes[i] != 0xFF) {
+        i++;
+        continue;
+      }
+      final marcador = bytes[i + 1];
+      if (marcador == 0xD8 ||
+          marcador == 0x01 ||
+          (marcador >= 0xD0 && marcador <= 0xD7)) {
+        i += 2;
+        continue;
+      }
+      if (marcador == 0xD9 || marcador == 0xDA) break;
+      final largoSegmento = (bytes[i + 2] << 8) | bytes[i + 3];
+      if (largoSegmento < 2) break;
+      final esSof =
+          (marcador >= 0xC0 && marcador <= 0xC3) ||
+          (marcador >= 0xC5 && marcador <= 0xC7) ||
+          (marcador >= 0xC9 && marcador <= 0xCB) ||
+          (marcador >= 0xCD && marcador <= 0xCF);
+      if (esSof) {
+        if (i + 8 >= bytes.length) break;
+        final alto = (bytes[i + 5] << 8) | bytes[i + 6];
+        final ancho = (bytes[i + 7] << 8) | bytes[i + 8];
+        return (ancho: ancho, alto: alto);
+      }
+      i += 2 + largoSegmento;
+    }
+  }
+  return null;
+}
+
+Future<String?> _guardarPortadaDescargada(
+  Uint8List bytes,
+  String extension,
+  String dirPortadas,
+) async {
+  if (bytes.isEmpty) return null;
+  var h1 = 0x811C9DC5;
+  var h2 = 0x9E3779B9;
+  for (final b in bytes) {
+    h1 = ((h1 ^ b) * 0x01000193) & 0xFFFFFFFF;
+    h2 = ((h2 ^ b) * 0x85EBCA6B) & 0xFFFFFFFF;
+  }
+  final nombre =
+      'd_${h1.toRadixString(16)}${h2.toRadixString(16)}_${bytes.length}.$extension';
+  try {
+    final dir = Directory(dirPortadas);
+    if (!dir.existsSync()) dir.createSync(recursive: true);
+    final destino = File(p.join(dirPortadas, nombre));
+    if (destino.existsSync() && destino.lengthSync() == bytes.length) {
+      return destino.path;
+    }
+    final temporal = File(
+      p.join(
+        dirPortadas,
+        '$nombre.tmp_${DateTime.now().microsecondsSinceEpoch}',
+      ),
+    );
+    await temporal.writeAsBytes(bytes, flush: true);
+    await temporal.rename(destino.path);
+    return destino.path;
   } catch (_) {
     return null;
   }
@@ -1799,6 +1961,7 @@ const _kTemaAcentoKey = 'tema_acento';
 const _kPortadasGenerativasKey = 'portadas_generativas';
 const _kPortadasEstiloKey = 'portadas_estilo';
 const _kVisualizadorKey = 'visualizador_activo';
+const _kDescargarCaratulasKey = 'descargar_caratulas';
 const _kCacheMetaArchivo = 'metadatos_cache_v1.json';
 
 const _kPortadaAsset = 'assets/cover_default.png';
@@ -1860,6 +2023,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   String? _cargaTexto;
   double? _progreso;
   Uri? _portadaUri;
+  final Set<String> _caratulasIntentadas = <String>{};
+  bool _descargandoCaratulas = false;
+  bool _guardandoCacheMeta = false;
+  bool _guardadoCachePendiente = false;
+  int _generacionDescarga = 0;
+  bool _descargaPendiente = false;
 
   @override
   void initState() {
@@ -1885,6 +2054,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _generacionDescarga++;
+    _descargaPendiente = false;
     WidgetsBinding.instance.removeObserver(this);
     _guardarEstadoReproduccion();
     _timerEstado?.cancel();
@@ -1977,14 +2148,276 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   Future<void> _guardarCacheMeta() async {
+    _guardadoCachePendiente = true;
+    if (_guardandoCacheMeta) return;
+    _guardandoCacheMeta = true;
     try {
-      final base = await getApplicationSupportDirectory();
-      final f = File(p.join(base.path, _kCacheMetaArchivo));
-      final mapa = {for (final e in _cacheMeta.entries) e.key: e.value.toMap()};
-      await f.writeAsString(jsonEncode(mapa));
-    } catch (e) {
-      debugPrint('No se pudo guardar la caché de metadatos: $e');
+      while (_guardadoCachePendiente) {
+        _guardadoCachePendiente = false;
+        try {
+          final base = await getApplicationSupportDirectory();
+          final f = File(p.join(base.path, _kCacheMetaArchivo));
+          final temporal = File('${f.path}.tmp');
+          final mapa = {for (final e in _cacheMeta.entries) e.key: e.value.toMap()};
+          await temporal.writeAsString(jsonEncode(mapa), flush: true);
+          await temporal.rename(f.path);
+        } catch (e) {
+          debugPrint('No se pudo guardar la caché de metadatos');
+        }
+      }
+    } finally {
+      _guardandoCacheMeta = false;
     }
+  }
+
+  // ---------- Descarga opcional de carátulas (iTunes, opt-in) ----------
+
+  Future<void> _descargarCaratulasFaltantes() async {
+    if (!mounted) return;
+    if (!widget.ajustes.descargarCaratulas || _pistas.isEmpty) return;
+    if (_descargandoCaratulas) {
+      _descargaPendiente = true;
+      return;
+    }
+
+    final generacion = ++_generacionDescarga;
+    final dirPortadas = await _dirPortadas();
+
+    final grupos = <String, List<String>>{};
+    final representantes = <String, _Pista>{};
+    for (final pista in _pistas) {
+      final artista = pista.artista?.trim() ?? '';
+      final album = pista.album?.trim() ?? '';
+      if (artista.isEmpty || album.isEmpty) continue;
+      // Si el álbum es solo el nombre de la carpeta (fallback de fromMap),
+      // no se considera etiqueta real y no se envía a ningún servicio.
+      if (album == p.basename(p.dirname(pista.ruta))) continue;
+      final clave = '${_normalizarTexto(artista)}|${_normalizarTexto(album)}';
+      if (clave == '|' || _caratulasIntentadas.contains(clave)) continue;
+      grupos.putIfAbsent(clave, () => <String>[]).add(pista.ruta);
+      representantes.putIfAbsent(clave, () => pista);
+    }
+    if (grupos.isEmpty) return;
+
+    _descargandoCaratulas = true;
+    HttpClient? cliente;
+    try {
+      cliente = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 8)
+        ..idleTimeout = const Duration(seconds: 5)
+        ..autoUncompress = false;
+      var consultas = 0;
+      var primera = true;
+
+      for (final entrada in grupos.entries) {
+        if (!mounted ||
+            !widget.ajustes.descargarCaratulas ||
+            generacion != _generacionDescarga ||
+            consultas >= 10) {
+          break;
+        }
+        final rutas = entrada.value;
+        final sigueFaltando = _pistas.any(
+          (p) =>
+              rutas.contains(p.ruta) &&
+              (p.portada == null || !File(p.portada!).existsSync()),
+        );
+        if (!sigueFaltando) continue;
+
+        if (!primera) {
+          await Future<void>.delayed(const Duration(milliseconds: 1200));
+        }
+        primera = false;
+        consultas++;
+
+        final pista = representantes[entrada.key]!;
+        String? rutaPortada;
+        var limiteAlcanzado = false;
+        try {
+          rutaPortada = await _buscarYDescargarPortada(
+            cliente,
+            pista,
+            dirPortadas,
+            generacion,
+          );
+        } on _LimiteApiAlcanzado {
+          limiteAlcanzado = true;
+        } catch (_) {
+          rutaPortada = null;
+        }
+
+        if (!mounted || generacion != _generacionDescarga) break;
+        if (limiteAlcanzado) break;
+        _caratulasIntentadas.add(entrada.key);
+        if (rutaPortada == null) continue;
+
+        var cambio = false;
+        for (var i = 0; i < _pistas.length; i++) {
+          final actual = _pistas[i];
+          if (!rutas.contains(actual.ruta)) continue;
+          if (actual.portada != null && File(actual.portada!).existsSync()) {
+            continue;
+          }
+          final nueva = actual.copyWith(portada: rutaPortada);
+          _pistas[i] = nueva;
+          _cacheMeta[nueva.ruta] = nueva;
+          cambio = true;
+        }
+        if (cambio) {
+          await _guardarCacheMeta();
+          if (mounted && generacion == _generacionDescarga) setState(() {});
+        }
+      }
+    } finally {
+      cliente?.close(force: true);
+      _descargandoCaratulas = false;
+      if (_descargaPendiente && mounted && widget.ajustes.descargarCaratulas) {
+        _descargaPendiente = false;
+        unawaited(_descargarCaratulasFaltantes());
+      }
+    }
+  }
+
+  Future<String?> _buscarYDescargarPortada(
+    HttpClient cliente,
+    _Pista pista,
+    String dirPortadas,
+    int generacion,
+  ) async {
+    final artista = _limpiarTermino(pista.artista ?? '');
+    final album = _limpiarTermino(pista.album ?? '');
+    if (artista.isEmpty || album.isEmpty) return null;
+
+    final uri = Uri.https('itunes.apple.com', '/search', {
+      'term': '$artista $album',
+      'entity': 'album',
+      'limit': '5',
+    });
+
+    String? arteUrl;
+    try {
+      final req = await cliente
+          .getUrl(uri)
+          .timeout(const Duration(seconds: 10));
+      req.followRedirects = false;
+      req.headers
+        ..set(HttpHeaders.acceptHeader, 'application/json')
+        ..set(HttpHeaders.acceptEncodingHeader, 'identity');
+      final resp = await req.close().timeout(const Duration(seconds: 10));
+      if (resp.statusCode == 429 || resp.statusCode == 403) {
+        await resp.drain<void>();
+        throw const _LimiteApiAlcanzado();
+      }
+      if (resp.statusCode != 200) {
+        await resp.drain<void>();
+        return null;
+      }
+      final codificacion = resp.headers
+          .value(HttpHeaders.contentEncodingHeader)
+          ?.toLowerCase();
+      if (codificacion != null &&
+          codificacion.isNotEmpty &&
+          codificacion != 'identity') {
+        await resp.drain<void>();
+        return null;
+      }
+      final bytes = await _leerRespuestaAcotada(resp, 256 * 1024);
+      if (bytes == null) return null;
+      final data = jsonDecode(utf8.decode(bytes));
+      if (data is! Map<String, dynamic>) return null;
+      final resultados = data['results'];
+      if (resultados is! List) return null;
+      for (final item in resultados) {
+        if (item is! Map) continue;
+        final artistaR = item['artistName'];
+        final albumR = item['collectionName'];
+        final arte = item['artworkUrl100'];
+        if (artistaR is String &&
+            albumR is String &&
+            arte is String &&
+            _parecido(artista, artistaR) &&
+            _parecido(album, albumR)) {
+          arteUrl = arte;
+          break;
+        }
+      }
+    } catch (e) {
+      if (e is _LimiteApiAlcanzado) rethrow;
+      return null;
+    }
+    if (arteUrl == null) return null;
+
+    final urlArte = arteUrl.replaceFirstMapped(
+      RegExp(r'/\d+x\d+bb\.(jpg|png)$', caseSensitive: false),
+      (m) => '/600x600bb.${m.group(1)!.toLowerCase()}',
+    );
+    final uriArte = Uri.tryParse(urlArte);
+    if (uriArte == null ||
+        uriArte.scheme != 'https' ||
+        uriArte.userInfo.isNotEmpty ||
+        (uriArte.hasPort && uriArte.port != 443)) {
+      return null;
+    }
+    final host = uriArte.host.toLowerCase();
+    if (host != 'mzstatic.com' && !host.endsWith('.mzstatic.com')) {
+      return null;
+    }
+
+    try {
+      final req = await cliente
+          .getUrl(uriArte)
+          .timeout(const Duration(seconds: 10));
+      req.followRedirects = false;
+      req.headers
+        ..set(HttpHeaders.acceptHeader, 'image/jpeg, image/png')
+        ..set(HttpHeaders.acceptEncodingHeader, 'identity');
+      final resp = await req.close().timeout(const Duration(seconds: 10));
+      if (resp.statusCode != 200) {
+        await resp.drain<void>();
+        return null;
+      }
+      final tipo = resp.headers.contentType?.mimeType.toLowerCase() ?? '';
+      if (tipo != 'image/jpeg' && tipo != 'image/png') {
+        await resp.drain<void>();
+        return null;
+      }
+      final bytes = await _leerRespuestaAcotada(resp, 1536 * 1024);
+      if (bytes == null || bytes.isEmpty) return null;
+
+      final medidas = _medidasImagen(bytes);
+      if (medidas == null ||
+          medidas.ancho <= 0 ||
+          medidas.alto <= 0 ||
+          medidas.ancho > 1024 ||
+          medidas.alto > 1024) {
+        return null;
+      }
+      final esPng = bytes[0] == 0x89 && bytes[1] == 0x50;
+      final extension = esPng ? 'png' : 'jpg';
+      if (!mounted ||
+          generacion != _generacionDescarga ||
+          !widget.ajustes.descargarCaratulas) {
+        return null;
+      }
+      return await _guardarPortadaDescargada(bytes, extension, dirPortadas);
+    } catch (e) {
+      if (e is _LimiteApiAlcanzado) rethrow;
+      return null;
+    }
+  }
+
+  Future<Uint8List?> _leerRespuestaAcotada(
+    HttpClientResponse resp,
+    int maxBytes,
+  ) async {
+    final salida = BytesBuilder(copy: false);
+    var total = 0;
+    await for (final parte in resp.timeout(const Duration(seconds: 10))) {
+      total += parte.length;
+      if (total > maxBytes) return null;
+      salida.add(parte);
+    }
+    return salida.takeBytes();
   }
 
   /// Devuelve las pistas (en el mismo orden) con sus etiquetas leídas.
@@ -2165,6 +2598,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     );
     await _guardarPersistencia();
     if (mounted) setState(() {});
+    if (widget.ajustes.descargarCaratulas) {
+      unawaited(_descargarCaratulasFaltantes());
+    }
   }
 
   /// Agrega pistas al final o "a continuación" de la que está sonando.
@@ -2240,6 +2676,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
     await _guardarPersistencia();
     if (mounted) setState(() {});
+    if (widget.ajustes.descargarCaratulas) {
+      unawaited(_descargarCaratulasFaltantes());
+    }
   }
 
   Future<void> _quitarPista(String ruta) async {
@@ -2509,6 +2948,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   Future<void> _limpiarCola() async {
+    _generacionDescarga++;
+    _descargaPendiente = false;
     await _player.stop();
     await _player.clearAudioSources();
     _pistas.clear();
@@ -2731,6 +3172,42 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       }
     }
     await widget.ajustes.establecerVisualizador(true);
+  }
+
+  Future<void> _cambiarDescargaCaratulas(bool activo) async {
+    if (!activo) {
+      _generacionDescarga++;
+      _descargaPendiente = false;
+      await widget.ajustes.establecerDescargarCaratulas(false);
+      return;
+    }
+    if (!mounted) return;
+    final acepta = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(Radios.xl),
+        ),
+        title: const Text('Descargar carátulas'),
+        content: const Text(
+          'Play.py buscará las carátulas que falten en el catálogo público de iTunes (Apple) usando el artista y el álbum de tus pistas. Esos datos se envían a Apple; tus archivos de audio no se suben. Necesita conexión a internet y puedes apagarlo cuando quieras.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Continuar'),
+          ),
+        ],
+      ),
+    );
+    if (acepta != true) return;
+    _caratulasIntentadas.clear();
+    await widget.ajustes.establecerDescargarCaratulas(true);
+    unawaited(_descargarCaratulasFaltantes());
   }
 
   Future<void> _abrirAjustes() {
@@ -3152,6 +3629,42 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                             Switch.adaptive(
                               value: widget.ajustes.visualizadorActivo,
                               onChanged: _cambiarVisualizador,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: Espacios.lg),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: Espacios.lg,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Descargar carátulas',
+                                    style: texto.labelMedium?.copyWith(
+                                      color: scheme.onSurfaceVariant,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Busca carátulas faltantes en iTunes (envía artista y álbum). Requiere internet.',
+                                    style: texto.bodySmall?.copyWith(
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: Espacios.sm),
+                            Switch.adaptive(
+                              value: widget.ajustes.descargarCaratulas,
+                              onChanged: _cambiarDescargaCaratulas,
                             ),
                           ],
                         ),
@@ -3843,7 +4356,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           )
         : null;
 
-    if (portada == null && generada != null) return generada;
+    final rutaPortada = portada ?? pista?.portada;
+    final tieneArchivo =
+        rutaPortada != null && File(rutaPortada).existsSync();
+    if (!tieneArchivo && generada != null) return generada;
 
     final respaldo =
         generada ??
@@ -3874,10 +4390,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           errorBuilder: (c, e, s) => respaldo,
         );
 
-    final Widget imagen = portada == null
+    final Widget imagen = !tieneArchivo
         ? porDefecto
         : Image.file(
-            File(portada),
+            File(rutaPortada),
             fit: BoxFit.cover,
             cacheWidth: (tam * 3).round(),
             errorBuilder: (c, e, s) => porDefecto,
