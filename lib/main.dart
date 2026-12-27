@@ -2760,7 +2760,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     }
   }
 
-  // ---------- Descarga opcional de carátulas (iTunes, opt-in) ----------
+  // ---------- Descarga opcional de carátulas (Deezer, opt-in) ----------
 
   Future<void> _descargarCaratulasFaltantes() async {
     if (!mounted) return;
@@ -2868,6 +2868,56 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     }
   }
 
+  static const _uaMusica = 'Play.py/1.0 (https://github.com/RETBOT/play.py)';
+
+  /// Abre una URL HTTPS validando esquema, host permitido y redirecciones
+  /// manuales (sin superar [maxRedirecciones] saltos).
+  Future<HttpClientResponse> _pedirHttps(
+    HttpClient cliente,
+    Uri uri, {
+    required Set<String> hosts,
+    required String accept,
+    int maxRedirecciones = 3,
+  }) async {
+    var actual = uri;
+    for (var i = 0; i <= maxRedirecciones; i++) {
+      final host = actual.host.toLowerCase();
+      final permitido = hosts.any(
+        (h) => h.startsWith('.') ? host.endsWith(h) : host == h,
+      );
+      if (actual.scheme != 'https' ||
+          actual.userInfo.isNotEmpty ||
+          (actual.hasPort && actual.port != 443) ||
+          !permitido) {
+        throw const FormatException('URL fuera de la lista permitida.');
+      }
+      final req = await cliente
+          .getUrl(actual)
+          .timeout(const Duration(seconds: 10));
+      req.followRedirects = false;
+      req.headers
+        ..set(HttpHeaders.acceptHeader, accept)
+        ..set(HttpHeaders.acceptEncodingHeader, 'identity')
+        ..set(HttpHeaders.userAgentHeader, _uaMusica);
+      final resp = await req.close().timeout(const Duration(seconds: 10));
+      if (resp.statusCode == 301 ||
+          resp.statusCode == 302 ||
+          resp.statusCode == 303 ||
+          resp.statusCode == 307 ||
+          resp.statusCode == 308) {
+        final location = resp.headers.value(HttpHeaders.locationHeader);
+        await resp.drain<void>();
+        if (location == null || i == maxRedirecciones) {
+          throw const FormatException('Redirección inválida.');
+        }
+        actual = actual.resolve(location);
+        continue;
+      }
+      return resp;
+    }
+    throw const FormatException('Demasiadas redirecciones.');
+  }
+
   Future<String?> _buscarYDescargarPortada(
     HttpClient cliente,
     _Pista pista,
@@ -2878,22 +2928,19 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final album = _limpiarTermino(pista.album ?? '');
     if (artista.isEmpty || album.isEmpty) return null;
 
-    final uri = Uri.https('itunes.apple.com', '/search', {
-      'term': '$artista $album',
-      'entity': 'album',
+    final uri = Uri.https('api.deezer.com', '/search/album', {
+      'q': '$artista $album',
       'limit': '5',
     });
 
     String? arteUrl;
     try {
-      final req = await cliente
-          .getUrl(uri)
-          .timeout(const Duration(seconds: 10));
-      req.followRedirects = false;
-      req.headers
-        ..set(HttpHeaders.acceptHeader, 'application/json')
-        ..set(HttpHeaders.acceptEncodingHeader, 'identity');
-      final resp = await req.close().timeout(const Duration(seconds: 10));
+      final resp = await _pedirHttps(
+        cliente,
+        uri,
+        hosts: const {'api.deezer.com'},
+        accept: 'application/json',
+      );
       if (resp.statusCode == 429 || resp.statusCode == 403) {
         await resp.drain<void>();
         throw const _LimiteApiAlcanzado();
@@ -2915,19 +2962,20 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       if (bytes == null) return null;
       final data = jsonDecode(utf8.decode(bytes));
       if (data is! Map<String, dynamic>) return null;
-      final resultados = data['results'];
+      final resultados = data['data'];
       if (resultados is! List) return null;
       for (final item in resultados) {
         if (item is! Map) continue;
-        final artistaR = item['artistName'];
-        final albumR = item['collectionName'];
-        final arte = item['artworkUrl100'];
-        if (artistaR is String &&
-            albumR is String &&
-            arte is String &&
+        final titulo = item['title'];
+        final artistaObj = item['artist'];
+        final artistaR = artistaObj is Map ? artistaObj['name'] : null;
+        final cover = item['cover_xl'] ?? item['cover_big'];
+        if (titulo is String &&
+            artistaR is String &&
+            cover is String &&
             _parecido(artista, artistaR) &&
-            _parecido(album, albumR)) {
-          arteUrl = arte;
+            _parecido(album, titulo)) {
+          arteUrl = cover;
           break;
         }
       }
@@ -2937,11 +2985,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     }
     if (arteUrl == null) return null;
 
-    final urlArte = arteUrl.replaceFirstMapped(
-      RegExp(r'/\d+x\d+bb\.(jpg|png)$', caseSensitive: false),
-      (m) => '/600x600bb.${m.group(1)!.toLowerCase()}',
-    );
-    final uriArte = Uri.tryParse(urlArte);
+    final uriArte = Uri.tryParse(arteUrl);
     if (uriArte == null ||
         uriArte.scheme != 'https' ||
         uriArte.userInfo.isNotEmpty ||
@@ -2949,19 +2993,17 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       return null;
     }
     final host = uriArte.host.toLowerCase();
-    if (host != 'mzstatic.com' && !host.endsWith('.mzstatic.com')) {
+    if (host != 'cdn-images.dzcdn.net' && !host.endsWith('.dzcdn.net')) {
       return null;
     }
 
     try {
-      final req = await cliente
-          .getUrl(uriArte)
-          .timeout(const Duration(seconds: 10));
-      req.followRedirects = false;
-      req.headers
-        ..set(HttpHeaders.acceptHeader, 'image/jpeg, image/png')
-        ..set(HttpHeaders.acceptEncodingHeader, 'identity');
-      final resp = await req.close().timeout(const Duration(seconds: 10));
+      final resp = await _pedirHttps(
+        cliente,
+        uriArte,
+        hosts: const {'cdn-images.dzcdn.net', '.dzcdn.net'},
+        accept: 'image/jpeg, image/png',
+      );
       if (resp.statusCode != 200) {
         await resp.drain<void>();
         return null;
@@ -3780,7 +3822,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         ),
         title: const Text('Descargar carátulas'),
         content: const Text(
-          'Play.py buscará las carátulas que falten en el catálogo público de iTunes (Apple) usando el artista y el álbum de tus pistas. Esos datos se envían a Apple; tus archivos de audio no se suben. Necesita conexión a internet y puedes apagarlo cuando quieras.',
+          'Play.py buscará las carátulas que falten en el catálogo público de Deezer usando el artista y el álbum de tus pistas. Esos datos se envían a Deezer; tus archivos de audio no se suben. Necesita conexión a internet y puedes apagarlo cuando quieras.',
         ),
         actions: [
           TextButton(
@@ -4243,7 +4285,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    'Busca carátulas faltantes en iTunes (envía artista y álbum). Requiere internet.',
+                                    'Busca carátulas faltantes en Deezer (envía artista y álbum). Requiere internet.',
                                     style: texto.bodySmall?.copyWith(
                                       color: scheme.onSurfaceVariant,
                                     ),
