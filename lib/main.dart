@@ -20,6 +20,9 @@ import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'modelos/pista.dart';
+import 'tema/tema.dart';
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
@@ -38,376 +41,6 @@ Future<void> main() async {
   final ajustes = ControladorAjustes();
   await ajustes.cargar();
   runApp(MusicaApp(ajustes: ajustes));
-}
-
-// ======================= Utilidades de estilo =======================
-
-bool _ios(BuildContext c) => Theme.of(c).platform == TargetPlatform.iOS;
-
-Color _a(Color c, double opacidad) =>
-    c.withAlpha((opacidad.clamp(0.0, 1.0) * 255).round());
-
-IconData _icono(BuildContext c, IconData material, IconData cupertino) =>
-    _ios(c) ? cupertino : material;
-
-// ======================= Sistema de diseño =======================
-//
-// Tokens centrales de Play.py. Los widgets deben consumir
-// `Theme.of(context).colorScheme`, `textTheme` y estas constantes en vez
-// de colores, radios o duraciones sueltas.
-
-/// Paleta base. Único lugar con colores crudos de marca.
-abstract final class Paleta {
-  // Fondo base (el inicio del degradado se tiñe con el acento activo)
-  static const fondoClaroFin = Color(0xFFFFFBFE);
-  static const fondoOscuroFin = Color(0xFF09070F);
-
-  // Superficies claras (porcelana lavanda)
-  static const claroSuperficie = Color(0xFFFCF9FF);
-  static const claroSuperficieMin = Color(0xFFFFFFFF);
-  static const claroSuperficieBaja = Color(0xFFF8F3FE);
-  static const claroSuperficieMedia = Color(0xFFF2ECFA);
-  static const claroSuperficieAlta = Color(0xFFECE4F7);
-  static const claroSuperficieMax = Color(0xFFE5DCF3);
-  static const claroTexto = Color(0xFF1B1725);
-  static const claroTextoSuave = Color(0xFF4A4459);
-  static const claroBorde = Color(0xFF7C7591);
-  static const claroBordeSuave = Color(0xFFCEC5E0);
-
-  // Superficies oscuras (tinta violácea)
-  static const oscuroSuperficie = Color(0xFF100E17);
-  static const oscuroSuperficieMin = Color(0xFF0A0810);
-  static const oscuroSuperficieBaja = Color(0xFF171420);
-  static const oscuroSuperficieMedia = Color(0xFF1C1827);
-  static const oscuroSuperficieAlta = Color(0xFF262132);
-  static const oscuroSuperficieMax = Color(0xFF312B3F);
-  static const oscuroTexto = Color(0xFFECE6F7);
-  static const oscuroTextoSuave = Color(0xFFB5ADC8);
-  static const oscuroBorde = Color(0xFF9189A6);
-  static const oscuroBordeSuave = Color(0xFF4A4359);
-
-  // Secundarios (violeta grisáceo)
-  static const secundarioClaro = Color(0xFF61548A);
-  static const sobreSecundarioClaro = Color(0xFFFFFFFF);
-  static const contenedorSecundarioClaro = Color(0xFFE7DEFF);
-  static const sobreContenedorSecundarioClaro = Color(0xFF1E1145);
-  static const secundarioOscuro = Color(0xFFCCC0F5);
-  static const sobreSecundarioOscuro = Color(0xFF322559);
-  static const contenedorSecundarioOscuro = Color(0xFF493C70);
-  static const sobreContenedorSecundarioOscuro = Color(0xFFE7DEFF);
-
-  // Terciarios (cian del icono de la app)
-  static const terciarioClaro = Color(0xFF006D93);
-  static const sobreTerciarioClaro = Color(0xFFFFFFFF);
-  static const contenedorTerciarioClaro = Color(0xFFC4E8FF);
-  static const sobreContenedorTerciarioClaro = Color(0xFF001E2C);
-  static const terciarioOscuro = Color(0xFF7FD0FF);
-  static const sobreTerciarioOscuro = Color(0xFF003549);
-  static const contenedorTerciarioOscuro = Color(0xFF004C68);
-  static const sobreContenedorTerciarioOscuro = Color(0xFFC4E8FF);
-}
-
-/// Acentos disponibles. El violeta "Aurora" conserva la paleta curada original.
-enum AcentoTema {
-  aurora('Aurora', Color(0xFF6C47FF)),
-  oceano('Océano', Color(0xFF1E6BFF)),
-  bosque('Bosque', Color(0xFF0E9F6E)),
-  atardecer('Atardecer', Color(0xFFE0563F));
-
-  const AcentoTema(this.nombre, this.semilla);
-
-  final String nombre;
-  final Color semilla;
-}
-
-/// Estilos de portada generativa para pistas sin carátula.
-enum EstiloPortada {
-  aurora('Aurora'),
-  vinilo('Vinilo'),
-  monograma('Monograma');
-
-  const EstiloPortada(this.nombre);
-
-  final String nombre;
-}
-
-/// Escala de espaciado en múltiplos de 4.
-abstract final class Espacios {
-  static const xxs = 4.0;
-  static const xs = 8.0;
-  static const sm = 12.0;
-  static const md = 16.0;
-  static const lg = 20.0;
-  static const xl = 24.0;
-  static const xxl = 32.0;
-  static const xxxl = 40.0;
-}
-
-/// Radios consistentes para superficies, hojas y controles.
-abstract final class Radios {
-  static const sm = 12.0;
-  static const md = 16.0;
-  static const lg = 20.0;
-  static const control = 22.0;
-  static const xl = 24.0;
-  static const xxl = 28.0;
-  static const panel = 32.0;
-  static const pastilla = 999.0;
-}
-
-/// Duraciones y curvas compartidas por micro-interacciones.
-abstract final class Movimiento {
-  static const rapida = Duration(milliseconds: 140);
-  static const media = Duration(milliseconds: 240);
-  static const lenta = Duration(milliseconds: 420);
-  static const curva = Curves.easeOutCubic;
-}
-
-/// Valores del vidrio esmerilado del camino iOS.
-abstract final class Cristal {
-  static const radio = 24.0;
-  static const blur = 24.0;
-  static const blurControl = 20.0;
-  static const blurPanel = 32.0;
-  static const bordeClaro = 0.78;
-  static const bordeOscuro = 0.20;
-  static const luzClaroInicio = 0.64;
-  static const luzClaroFin = 0.30;
-  static const luzOscuroInicio = 0.16;
-  static const luzOscuroFin = 0.05;
-  static const tinteFilaClaro = 0.58;
-  static const tinteFilaOscuro = 0.08;
-}
-
-ColorScheme _esquema(Brightness brillo, AcentoTema acento) {
-  final oscuro = brillo == Brightness.dark;
-  var base = ColorScheme.fromSeed(
-    seedColor: acento.semilla,
-    brightness: brillo,
-  );
-
-  // Aurora conserva los secundarios/terciarios curados a mano; el resto de
-  // acentos usa la armonía generada por Material 3 a partir de su semilla.
-  if (acento == AcentoTema.aurora) {
-    base = base.copyWith(
-      secondary: oscuro ? Paleta.secundarioOscuro : Paleta.secundarioClaro,
-      onSecondary: oscuro
-          ? Paleta.sobreSecundarioOscuro
-          : Paleta.sobreSecundarioClaro,
-      secondaryContainer: oscuro
-          ? Paleta.contenedorSecundarioOscuro
-          : Paleta.contenedorSecundarioClaro,
-      onSecondaryContainer: oscuro
-          ? Paleta.sobreContenedorSecundarioOscuro
-          : Paleta.sobreContenedorSecundarioClaro,
-      tertiary: oscuro ? Paleta.terciarioOscuro : Paleta.terciarioClaro,
-      onTertiary: oscuro
-          ? Paleta.sobreTerciarioOscuro
-          : Paleta.sobreTerciarioClaro,
-      tertiaryContainer: oscuro
-          ? Paleta.contenedorTerciarioOscuro
-          : Paleta.contenedorTerciarioClaro,
-      onTertiaryContainer: oscuro
-          ? Paleta.sobreContenedorTerciarioOscuro
-          : Paleta.sobreContenedorTerciarioClaro,
-    );
-  }
-
-  if (oscuro) {
-    return base.copyWith(
-      surface: Paleta.oscuroSuperficie,
-      surfaceContainerLowest: Paleta.oscuroSuperficieMin,
-      surfaceContainerLow: Paleta.oscuroSuperficieBaja,
-      surfaceContainer: Paleta.oscuroSuperficieMedia,
-      surfaceContainerHigh: Paleta.oscuroSuperficieAlta,
-      surfaceContainerHighest: Paleta.oscuroSuperficieMax,
-      onSurface: Paleta.oscuroTexto,
-      onSurfaceVariant: Paleta.oscuroTextoSuave,
-      outline: Paleta.oscuroBorde,
-      outlineVariant: Paleta.oscuroBordeSuave,
-    );
-  }
-
-  return base.copyWith(
-    surface: Paleta.claroSuperficie,
-    surfaceContainerLowest: Paleta.claroSuperficieMin,
-    surfaceContainerLow: Paleta.claroSuperficieBaja,
-    surfaceContainer: Paleta.claroSuperficieMedia,
-    surfaceContainerHigh: Paleta.claroSuperficieAlta,
-    surfaceContainerHighest: Paleta.claroSuperficieMax,
-    onSurface: Paleta.claroTexto,
-    onSurfaceVariant: Paleta.claroTextoSuave,
-    outline: Paleta.claroBorde,
-    outlineVariant: Paleta.claroBordeSuave,
-  );
-}
-
-TextTheme _tipografia(TextTheme base) {
-  return base.copyWith(
-    displayLarge: base.displayLarge?.copyWith(
-      fontWeight: FontWeight.w800,
-      letterSpacing: -1.2,
-      height: 1.05,
-    ),
-    displayMedium: base.displayMedium?.copyWith(
-      fontWeight: FontWeight.w800,
-      letterSpacing: -1.0,
-      height: 1.08,
-    ),
-    displaySmall: base.displaySmall?.copyWith(
-      fontWeight: FontWeight.w800,
-      letterSpacing: -0.8,
-      height: 1.12,
-    ),
-    headlineLarge: base.headlineLarge?.copyWith(
-      fontWeight: FontWeight.w800,
-      letterSpacing: -0.8,
-      height: 1.15,
-    ),
-    headlineMedium: base.headlineMedium?.copyWith(
-      fontWeight: FontWeight.w800,
-      letterSpacing: -0.6,
-      height: 1.18,
-    ),
-    headlineSmall: base.headlineSmall?.copyWith(
-      fontWeight: FontWeight.w800,
-      letterSpacing: -0.4,
-      height: 1.2,
-    ),
-    titleLarge: base.titleLarge?.copyWith(
-      fontWeight: FontWeight.w700,
-      letterSpacing: -0.3,
-      height: 1.25,
-    ),
-    titleMedium: base.titleMedium?.copyWith(
-      fontWeight: FontWeight.w700,
-      letterSpacing: -0.1,
-      height: 1.3,
-    ),
-    titleSmall: base.titleSmall?.copyWith(
-      fontWeight: FontWeight.w600,
-      height: 1.3,
-    ),
-    bodyLarge: base.bodyLarge?.copyWith(
-      fontWeight: FontWeight.w400,
-      height: 1.45,
-    ),
-    bodyMedium: base.bodyMedium?.copyWith(
-      fontWeight: FontWeight.w400,
-      height: 1.45,
-    ),
-    bodySmall: base.bodySmall?.copyWith(
-      fontSize: 13,
-      fontWeight: FontWeight.w400,
-      height: 1.35,
-    ),
-    labelLarge: base.labelLarge?.copyWith(
-      fontWeight: FontWeight.w600,
-      letterSpacing: 0.1,
-    ),
-    labelMedium: base.labelMedium?.copyWith(
-      fontWeight: FontWeight.w600,
-      letterSpacing: 0.2,
-    ),
-    labelSmall: base.labelSmall?.copyWith(
-      fontWeight: FontWeight.w500,
-      letterSpacing: 0.2,
-    ),
-  );
-}
-
-ThemeData _tema(Brightness brillo, AcentoTema acento) {
-  final scheme = _esquema(brillo, acento);
-  final base = ThemeData(colorScheme: scheme, useMaterial3: true);
-  final texto = _tipografia(base.textTheme);
-
-  return base.copyWith(
-    textTheme: texto,
-    primaryTextTheme: _tipografia(base.primaryTextTheme),
-    scaffoldBackgroundColor: scheme.surface,
-    appBarTheme: AppBarTheme(
-      backgroundColor: Colors.transparent,
-      surfaceTintColor: Colors.transparent,
-      scrolledUnderElevation: 0,
-      centerTitle: false,
-      titleTextStyle: texto.headlineSmall?.copyWith(color: scheme.onSurface),
-    ),
-    snackBarTheme: SnackBarThemeData(
-      behavior: SnackBarBehavior.floating,
-      backgroundColor: scheme.inverseSurface,
-      contentTextStyle: texto.bodyMedium?.copyWith(
-        color: scheme.onInverseSurface,
-        fontWeight: FontWeight.w500,
-      ),
-      actionTextColor: scheme.inversePrimary,
-      elevation: 0,
-      insetPadding: const EdgeInsets.fromLTRB(
-        Espacios.md,
-        0,
-        Espacios.md,
-        Espacios.md,
-      ),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(Radios.md),
-      ),
-    ),
-    bottomSheetTheme: const BottomSheetThemeData(
-      backgroundColor: Colors.transparent,
-      modalBackgroundColor: Colors.transparent,
-      surfaceTintColor: Colors.transparent,
-      elevation: 0,
-      modalElevation: 0,
-    ),
-    dividerTheme: DividerThemeData(
-      color: scheme.outlineVariant,
-      thickness: 1,
-      space: 1,
-    ),
-    progressIndicatorTheme: ProgressIndicatorThemeData(
-      color: scheme.primary,
-      linearTrackColor: _a(scheme.onSurface, 0.08),
-      circularTrackColor: _a(scheme.onSurface, 0.08),
-    ),
-    filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(
-        minimumSize: const Size(0, 52),
-        padding: const EdgeInsets.symmetric(
-          horizontal: Espacios.xl,
-          vertical: Espacios.md,
-        ),
-        shape: const StadiumBorder(),
-        textStyle: texto.labelLarge?.copyWith(fontWeight: FontWeight.w700),
-      ),
-    ),
-    sliderTheme: SliderThemeData(
-      trackHeight: 4,
-      activeTrackColor: scheme.primary,
-      inactiveTrackColor: _a(scheme.onSurface, 0.12),
-      thumbColor: scheme.primary,
-      overlayColor: _a(scheme.primary, 0.12),
-      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-      overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
-      trackShape: const RoundedRectSliderTrackShape(),
-    ),
-    listTileTheme: ListTileThemeData(
-      titleTextStyle: texto.titleMedium,
-      subtitleTextStyle: texto.bodySmall?.copyWith(
-        color: scheme.onSurfaceVariant,
-      ),
-      iconColor: scheme.onSurfaceVariant,
-    ),
-    tooltipTheme: TooltipThemeData(
-      decoration: BoxDecoration(
-        color: scheme.inverseSurface,
-        borderRadius: BorderRadius.circular(Radios.sm),
-      ),
-      textStyle: texto.bodySmall?.copyWith(
-        color: scheme.onInverseSurface,
-        fontWeight: FontWeight.w600,
-      ),
-      waitDuration: const Duration(milliseconds: 500),
-    ),
-  );
 }
 
 /// Estado compartido de los ajustes (tema y portadas) con persistencia local.
@@ -574,17 +207,17 @@ class GlassBox extends StatelessWidget {
                 end: Alignment.bottomRight,
                 colors: dark
                     ? [
-                        _a(Colors.white, Cristal.luzOscuroInicio),
-                        _a(Colors.white, Cristal.luzOscuroFin),
+                        conAlfa(Colors.white, Cristal.luzOscuroInicio),
+                        conAlfa(Colors.white, Cristal.luzOscuroFin),
                       ]
                     : [
-                        _a(Colors.white, Cristal.luzClaroInicio),
-                        _a(Colors.white, Cristal.luzClaroFin),
+                        conAlfa(Colors.white, Cristal.luzClaroInicio),
+                        conAlfa(Colors.white, Cristal.luzClaroFin),
                       ],
               )
             : null,
         border: Border.all(
-          color: _a(
+          color: conAlfa(
             Colors.white,
             dark ? Cristal.bordeOscuro : Cristal.bordeClaro,
           ),
@@ -615,7 +248,7 @@ class _SuperficieHoja extends StatelessWidget {
     final tema = Theme.of(context);
     final scheme = tema.colorScheme;
     final oscuro = tema.brightness == Brightness.dark;
-    final ios = _ios(context);
+    final ios = esIos(context);
     final radio = BorderRadius.circular(Radios.xxl);
 
     if (ios) {
@@ -624,7 +257,7 @@ class _SuperficieHoja extends StatelessWidget {
           borderRadius: radio,
           boxShadow: [
             BoxShadow(
-              color: _a(scheme.shadow, oscuro ? 0.45 : 0.14),
+              color: conAlfa(scheme.shadow, oscuro ? 0.45 : 0.14),
               blurRadius: 28,
               offset: const Offset(0, 12),
             ),
@@ -647,11 +280,11 @@ class _SuperficieHoja extends StatelessWidget {
           colors: [scheme.surfaceContainerHigh, scheme.surfaceContainer],
         ),
         border: Border.all(
-          color: _a(scheme.outlineVariant, oscuro ? 0.45 : 0.65),
+          color: conAlfa(scheme.outlineVariant, oscuro ? 0.45 : 0.65),
         ),
         boxShadow: [
           BoxShadow(
-            color: _a(scheme.shadow, oscuro ? 0.45 : 0.16),
+            color: conAlfa(scheme.shadow, oscuro ? 0.45 : 0.16),
             blurRadius: 28,
             offset: const Offset(0, 12),
           ),
@@ -680,7 +313,7 @@ class _AsaHoja extends StatelessWidget {
         width: 36,
         height: 4,
         decoration: BoxDecoration(
-          color: _a(Theme.of(context).colorScheme.onSurfaceVariant, 0.35),
+          color: conAlfa(Theme.of(context).colorScheme.onSurfaceVariant, 0.35),
           borderRadius: BorderRadius.circular(Radios.pastilla),
         ),
       ),
@@ -696,7 +329,7 @@ class _Fondo extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final oscuro = Theme.of(context).brightness == Brightness.dark;
-    final ios = _ios(context);
+    final ios = esIos(context);
     final intensidad = ios ? 0.42 : 0.16;
     final fin = oscuro ? Paleta.fondoOscuroFin : Paleta.fondoClaroFin;
     final inicio = Color.lerp(
@@ -768,7 +401,7 @@ class _Mancha extends StatelessWidget {
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         gradient: RadialGradient(
-          colors: [_a(color, intensidad), _a(color, 0)],
+          colors: [conAlfa(color, intensidad), conAlfa(color, 0)],
         ),
       ),
     );
@@ -976,7 +609,7 @@ class _FilaEsqueleto extends StatelessWidget {
       height: 70,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: _a(colorBase, 0.28),
+        color: conAlfa(colorBase, 0.28),
         borderRadius: BorderRadius.circular(Radios.xl),
       ),
       child: Row(
@@ -1038,7 +671,7 @@ class _BurbujaIcono extends StatelessWidget {
         shape: BoxShape.circle,
         boxShadow: [
           BoxShadow(
-            color: _a(scheme.shadow, 0.18),
+            color: conAlfa(scheme.shadow, 0.18),
             blurRadius: 12,
             offset: const Offset(0, 4),
           ),
@@ -1072,7 +705,7 @@ int _semillaTexto(String texto) {
   return h;
 }
 
-int _semillaPortada(_Pista pista) {
+int _semillaPortada(Pista pista) {
   final clave = [
     pista.artista?.trim() ?? '',
     pista.album?.trim() ?? '',
@@ -1080,7 +713,7 @@ int _semillaPortada(_Pista pista) {
   return _semillaTexto(clave.isEmpty ? pista.titulo : clave);
 }
 
-String _inicialPortada(_Pista pista) {
+String _inicialPortada(Pista pista) {
   final fuente = [
     pista.album?.trim() ?? '',
     pista.artista?.trim() ?? '',
@@ -1107,7 +740,7 @@ class _PortadaGenerativa extends StatelessWidget {
     this.fase = 0,
   });
 
-  final _Pista pista;
+  final Pista pista;
   final double tam;
   final EstiloPortada estilo;
   final BorderRadius? radio;
@@ -1143,7 +776,7 @@ class _PortadaGenerativa extends StatelessWidget {
                 letterSpacing: -1,
                 shadows: [
                   Shadow(
-                    color: _a(Colors.black, 0.18),
+                    color: conAlfa(Colors.black, 0.18),
                     blurRadius: tam * 0.08,
                     offset: Offset(0, tam * 0.02),
                   ),
@@ -1189,7 +822,7 @@ class _PintorAurora extends CustomPainter {
         radio,
         Paint()
           ..shader = RadialGradient(
-            colors: [_a(color, alfa), _a(color, 0)],
+            colors: [conAlfa(color, alfa), conAlfa(color, 0)],
           ).createShader(Rect.fromCircle(center: centro, radius: radio)),
       );
     }
@@ -1220,7 +853,7 @@ class _PintorAurora extends CustomPainter {
       ..lineTo(r, r)
       ..lineTo(0, r)
       ..close();
-    canvas.drawPath(onda, Paint()..color = _a(colores[1], 0.34));
+    canvas.drawPath(onda, Paint()..color = conAlfa(colores[1], 0.34));
 
     final brillo = Path()
       ..moveTo(-r * 0.1, r * 0.10)
@@ -1228,7 +861,7 @@ class _PintorAurora extends CustomPainter {
       ..lineTo(r * 0.18, r * 0.62)
       ..lineTo(-r * 0.2, r * 0.5)
       ..close();
-    canvas.drawPath(brillo, Paint()..color = _a(Colors.white, 0.10));
+    canvas.drawPath(brillo, Paint()..color = conAlfa(Colors.white, 0.10));
   }
 
   @override
@@ -1265,12 +898,12 @@ class _PintorVinilo extends CustomPainter {
     canvas.drawCircle(
       Offset(r * acentoX, r * 0.18),
       r * 0.30,
-      Paint()..color = _a(colores[2], 0.40),
+      Paint()..color = conAlfa(colores[2], 0.40),
     );
     canvas.drawCircle(
       Offset(r * 0.92, r * 0.88),
       r * 0.34,
-      Paint()..color = _a(Colors.white, 0.10),
+      Paint()..color = conAlfa(Colors.white, 0.10),
     );
 
     final centro = Offset(r * 0.5, r * 0.5);
@@ -1278,7 +911,7 @@ class _PintorVinilo extends CustomPainter {
     canvas.drawCircle(
       centro.translate(0, r * 0.025),
       radioDisco,
-      Paint()..color = _a(Colors.black, 0.26),
+      Paint()..color = conAlfa(Colors.black, 0.26),
     );
     canvas.save();
     canvas.translate(centro.dx, centro.dy);
@@ -1294,7 +927,7 @@ class _PintorVinilo extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = r * 0.008;
     for (var i = 0; i < 6; i++) {
-      surcos.color = _a(Colors.white, i.isEven ? 0.10 : 0.05);
+      surcos.color = conAlfa(Colors.white, i.isEven ? 0.10 : 0.05);
       canvas.drawCircle(centro, radioDisco * (0.88 - i * 0.085), surcos);
     }
 
@@ -1308,7 +941,7 @@ class _PintorVinilo extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = r * 0.035
         ..strokeCap = StrokeCap.round
-        ..color = _a(Colors.white, 0.18),
+        ..color = conAlfa(Colors.white, 0.18),
     );
     canvas.drawArc(
       Rect.fromCircle(center: centro, radius: arcoRadio),
@@ -1319,7 +952,7 @@ class _PintorVinilo extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = r * 0.035
         ..strokeCap = StrokeCap.round
-        ..color = _a(Colors.white, 0.10),
+        ..color = conAlfa(Colors.white, 0.10),
     );
 
     final radioEtiqueta = radioDisco * 0.36;
@@ -1344,7 +977,7 @@ class _PintorVinilo extends CustomPainter {
     canvas.drawCircle(
       Offset(centro.dx, centro.dy - radioEtiqueta * 0.62),
       radioEtiqueta * 0.14,
-      Paint()..color = _a(Colors.white, 0.85),
+      Paint()..color = conAlfa(Colors.white, 0.85),
     );
     canvas.restore();
   }
@@ -1386,12 +1019,12 @@ class _PintorMonograma extends CustomPainter {
     canvas.drawCircle(
       Offset(r * 0.82, r * 0.20) + orbita,
       r * (0.42 + 0.03 * sin(fase * 0.8)),
-      Paint()..color = _a(colores[2], 0.38),
+      Paint()..color = conAlfa(colores[2], 0.38),
     );
     canvas.drawCircle(
       Offset(r * (0.05 + ((semilla & 7) / 7) * 0.15), r * 0.95) - orbita,
       r * (0.48 + 0.025 * cos(fase)),
-      Paint()..color = _a(Colors.white, 0.10),
+      Paint()..color = conAlfa(Colors.white, 0.10),
     );
     canvas.drawCircle(
       Offset(r * 0.5, r * 0.5),
@@ -1399,7 +1032,7 @@ class _PintorMonograma extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = r * 0.025
-        ..color = _a(Colors.white, 0.15),
+        ..color = conAlfa(Colors.white, 0.15),
     );
   }
 
@@ -1688,7 +1321,7 @@ class _PantallaAhoraSuena extends StatefulWidget {
 
   final AudioPlayer player;
   final ControladorAjustes ajustes;
-  final List<_Pista> pistas;
+  final List<Pista> pistas;
 
   @override
   State<_PantallaAhoraSuena> createState() => _PantallaAhoraSuenaState();
@@ -1749,7 +1382,7 @@ class _PantallaAhoraSuenaState extends State<_PantallaAhoraSuena>
     ).showSnackBar(SnackBar(content: Text(mensaje)));
   }
 
-  _Pista? _buscarPista(String? ruta) {
+  Pista? _buscarPista(String? ruta) {
     if (ruta == null) return null;
     for (final p in widget.pistas) {
       if (p.ruta == ruta) return p;
@@ -1763,7 +1396,7 @@ class _PantallaAhoraSuenaState extends State<_PantallaAhoraSuena>
     return d.inHours > 0 ? '${d.inHours}:$m:$s' : '$m:$s';
   }
 
-  Widget _portada(_Pista? pista, String? portada, double tam, double fase) {
+  Widget _portada(Pista? pista, String? portada, double tam, double fase) {
     final radio = BorderRadius.circular(38);
     final ruta = portada ?? pista?.portada;
     if (ruta != null && File(ruta).existsSync()) {
@@ -1782,7 +1415,7 @@ class _PantallaAhoraSuenaState extends State<_PantallaAhoraSuena>
     return _portadaRespaldo(pista, tam, fase);
   }
 
-  Widget _portadaRespaldo(_Pista? pista, double tam, double fase) {
+  Widget _portadaRespaldo(Pista? pista, double tam, double fase) {
     if (pista != null && widget.ajustes.portadasGenerativas) {
       return _PortadaGenerativa(
         pista: pista,
@@ -1806,7 +1439,7 @@ class _PantallaAhoraSuenaState extends State<_PantallaAhoraSuena>
           ),
         ),
         child: Icon(
-          _icono(context, Icons.music_note_rounded, CupertinoIcons.music_note),
+          iconoPlataforma(context, Icons.music_note_rounded, CupertinoIcons.music_note),
           color: Colors.white,
           size: tam * 0.42,
         ),
@@ -1837,9 +1470,9 @@ class _PantallaAhoraSuenaState extends State<_PantallaAhoraSuena>
                   data: SliderTheme.of(context).copyWith(
                     trackHeight: 5,
                     activeTrackColor: scheme.primary,
-                    inactiveTrackColor: _a(scheme.onSurface, 0.12),
+                    inactiveTrackColor: conAlfa(scheme.onSurface, 0.12),
                     thumbColor: scheme.primary,
-                    overlayColor: _a(scheme.primary, 0.14),
+                    overlayColor: conAlfa(scheme.primary, 0.14),
                     thumbShape: const RoundSliderThumbShape(
                       enabledThumbRadius: 7,
                       elevation: 0,
@@ -1903,7 +1536,7 @@ class _PantallaAhoraSuenaState extends State<_PantallaAhoraSuena>
         fixedSize: const Size(48, 48),
         foregroundColor: activo ? scheme.primary : scheme.onSurfaceVariant,
         backgroundColor: activo
-            ? _a(scheme.primary, oscuro ? 0.22 : 0.12)
+            ? conAlfa(scheme.primary, oscuro ? 0.22 : 0.12)
             : Colors.transparent,
       ),
       icon: Icon(icono),
@@ -1915,7 +1548,7 @@ class _PantallaAhoraSuenaState extends State<_PantallaAhoraSuena>
     final tema = Theme.of(context);
     final scheme = tema.colorScheme;
     final oscuro = tema.brightness == Brightness.dark;
-    final ios = _ios(context);
+    final ios = esIos(context);
     const tam = 78.0;
     if (ios) {
       return DecoratedBox(
@@ -1923,7 +1556,7 @@ class _PantallaAhoraSuenaState extends State<_PantallaAhoraSuena>
           shape: BoxShape.circle,
           boxShadow: [
             BoxShadow(
-              color: _a(scheme.primary, oscuro ? 0.45 : 0.30),
+              color: conAlfa(scheme.primary, oscuro ? 0.45 : 0.30),
               blurRadius: 22,
               offset: const Offset(0, 10),
             ),
@@ -1932,7 +1565,7 @@ class _PantallaAhoraSuenaState extends State<_PantallaAhoraSuena>
         child: GlassBox(
           radius: tam / 2,
           blur: Cristal.blurControl,
-          tinte: _a(scheme.primary, 0.92),
+          tinte: conAlfa(scheme.primary, 0.92),
           child: SizedBox(
             width: tam,
             height: tam,
@@ -1955,7 +1588,7 @@ class _PantallaAhoraSuenaState extends State<_PantallaAhoraSuena>
         disabledBackgroundColor: scheme.primary,
         disabledForegroundColor: scheme.onPrimary,
         elevation: 5,
-        shadowColor: _a(scheme.primary, 0.55),
+        shadowColor: conAlfa(scheme.primary, 0.55),
         iconSize: 40,
       ),
       icon: hijo,
@@ -1965,7 +1598,7 @@ class _PantallaAhoraSuenaState extends State<_PantallaAhoraSuena>
 
   Widget _controles() {
     final scheme = Theme.of(context).colorScheme;
-    final ios = _ios(context);
+    final ios = esIos(context);
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
@@ -1976,7 +1609,7 @@ class _PantallaAhoraSuenaState extends State<_PantallaAhoraSuena>
             return _botonSecundario(
               activo: activo,
               tip: 'Aleatorio',
-              icono: _icono(context, Icons.shuffle_rounded, CupertinoIcons.shuffle),
+              icono: iconoPlataforma(context, Icons.shuffle_rounded, CupertinoIcons.shuffle),
               onPressed: () async {
                 if (!activo) await widget.player.shuffle();
                 await widget.player.setShuffleModeEnabled(!activo);
@@ -1992,7 +1625,7 @@ class _PantallaAhoraSuenaState extends State<_PantallaAhoraSuena>
             foregroundColor: scheme.onSurface,
           ),
           icon: Icon(
-            _icono(context, Icons.skip_previous_rounded, CupertinoIcons.backward_fill),
+            iconoPlataforma(context, Icons.skip_previous_rounded, CupertinoIcons.backward_fill),
           ),
           onPressed: widget.player.seekToPrevious,
         ),
@@ -2013,7 +1646,7 @@ class _PantallaAhoraSuenaState extends State<_PantallaAhoraSuena>
                   child: CircularProgressIndicator(
                     strokeWidth: 2.8,
                     color: scheme.onPrimary,
-                    backgroundColor: _a(scheme.onPrimary, 0.25),
+                    backgroundColor: conAlfa(scheme.onPrimary, 0.25),
                   ),
                 ),
               );
@@ -2047,7 +1680,7 @@ class _PantallaAhoraSuenaState extends State<_PantallaAhoraSuena>
             foregroundColor: scheme.onSurface,
           ),
           icon: Icon(
-            _icono(context, Icons.skip_next_rounded, CupertinoIcons.forward_fill),
+            iconoPlataforma(context, Icons.skip_next_rounded, CupertinoIcons.forward_fill),
           ),
           onPressed: widget.player.seekToNext,
         ),
@@ -2058,8 +1691,8 @@ class _PantallaAhoraSuenaState extends State<_PantallaAhoraSuena>
             const orden = [LoopMode.off, LoopMode.all, LoopMode.one];
             final activo = modo != LoopMode.off;
             final icono = modo == LoopMode.one
-                ? _icono(context, Icons.repeat_one_rounded, CupertinoIcons.repeat_1)
-                : _icono(context, Icons.repeat_rounded, CupertinoIcons.repeat);
+                ? iconoPlataforma(context, Icons.repeat_one_rounded, CupertinoIcons.repeat_1)
+                : iconoPlataforma(context, Icons.repeat_rounded, CupertinoIcons.repeat);
             return _botonSecundario(
               activo: activo,
               tip: 'Repetir',
@@ -2079,7 +1712,7 @@ class _PantallaAhoraSuenaState extends State<_PantallaAhoraSuena>
     final tema = Theme.of(context);
     final scheme = tema.colorScheme;
     final texto = tema.textTheme;
-    final ios = _ios(context);
+    final ios = esIos(context);
     final ancho = MediaQuery.sizeOf(context).width;
     final tamPortada = (ancho - 76).clamp(180.0, 350.0).toDouble();
 
@@ -2111,7 +1744,7 @@ class _PantallaAhoraSuenaState extends State<_PantallaAhoraSuena>
                         tooltip: 'Cerrar',
                         iconSize: 28,
                         icon: Icon(
-                          _icono(
+                          iconoPlataforma(
                             context,
                             Icons.keyboard_arrow_down_rounded,
                             CupertinoIcons.chevron_down,
@@ -2159,7 +1792,7 @@ class _PantallaAhoraSuenaState extends State<_PantallaAhoraSuena>
                                     borderRadius: BorderRadius.circular(38),
                                     boxShadow: [
                                       BoxShadow(
-                                        color: _a(
+                                        color: conAlfa(
                                           scheme.primary,
                                           0.24 + 0.08 * sin(fase),
                                         ),
@@ -2235,74 +1868,6 @@ class _PantallaAhoraSuenaState extends State<_PantallaAhoraSuena>
 // ======================= Modelo de pista y metadatos =======================
 
 /// Pista con sus etiquetas (ID3 / MP4 / Vorbis) ya leídas.
-class _Pista {
-  const _Pista({
-    required this.ruta,
-    required this.titulo,
-    this.artista,
-    this.album,
-    this.duracion,
-    this.portada,
-    this.tam = 0,
-    this.mod = 0,
-  });
-
-  final String ruta;
-  final String titulo;
-  final String? artista;
-  final String? album;
-  final Duration? duracion;
-
-  /// Ruta de la carátula extraída (archivo en caché) o null si no tiene.
-  final String? portada;
-
-  /// Tamaño y fecha de modificación: sirven para invalidar la caché.
-  final int tam;
-  final int mod;
-
-  Map<String, Object?> toMap() => {
-    'ruta': ruta,
-    'titulo': titulo,
-    'artista': artista,
-    'album': album,
-    'dur': duracion?.inMilliseconds,
-    'portada': portada,
-    'tam': tam,
-    'mod': mod,
-  };
-
-  _Pista copyWith({String? portada}) => _Pista(
-    ruta: ruta,
-    titulo: titulo,
-    artista: artista,
-    album: album,
-    duracion: duracion,
-    portada: portada ?? this.portada,
-    tam: tam,
-    mod: mod,
-  );
-
-  factory _Pista.fromMap(Map<String, Object?> m) {
-    String? limpio(Object? v) {
-      final s = (v as String?)?.trim();
-      return (s == null || s.isEmpty) ? null : s;
-    }
-
-    final ruta = m['ruta'] as String;
-    final dur = m['dur'] as int?;
-    return _Pista(
-      ruta: ruta,
-      titulo: limpio(m['titulo']) ?? p.basenameWithoutExtension(ruta),
-      artista: limpio(m['artista']),
-      album: limpio(m['album']) ?? p.basename(p.dirname(ruta)),
-      duracion: (dur != null && dur > 0) ? Duration(milliseconds: dur) : null,
-      portada: limpio(m['portada']),
-      tam: (m['tam'] as int?) ?? 0,
-      mod: (m['mod'] as int?) ?? 0,
-    );
-  }
-}
-
 /// Guarda la carátula en disco (deduplicada por contenido) y devuelve su ruta.
 String? _guardarPortada(Uint8List bytes, String mime, String dirPortadas) {
   if (bytes.isEmpty) return null;
@@ -2523,8 +2088,8 @@ class MusicaApp extends StatelessWidget {
         title: 'Play.py',
         debugShowCheckedModeBanner: false,
         themeMode: ajustes.modo,
-        theme: _tema(Brightness.light, ajustes.acento),
-        darkTheme: _tema(Brightness.dark, ajustes.acento),
+        theme: construirTema(Brightness.light, ajustes.acento),
+        darkTheme: construirTema(Brightness.dark, ajustes.acento),
         themeAnimationDuration: Movimiento.media,
         themeAnimationCurve: Movimiento.curva,
         home: PlayerPage(ajustes: ajustes),
@@ -2599,8 +2164,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   final AudioPlayer _player = AudioPlayer();
 
   /// Siempre refleja el orden real de la secuencia del reproductor.
-  final List<_Pista> _pistas = [];
-  final Map<String, _Pista> _cacheMeta = {};
+  final List<Pista> _pistas = [];
+  final Map<String, Pista> _cacheMeta = {};
   final Map<String, Duration> _duraciones = {};
   final List<StreamSubscription<dynamic>> _subs = [];
   Timer? _timerEstado;
@@ -2727,7 +2292,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       if (!f.existsSync()) return;
       final decoded = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
       for (final e in decoded.entries) {
-        _cacheMeta[e.key] = _Pista.fromMap(
+        _cacheMeta[e.key] = Pista.fromMap(
           Map<String, Object?>.from(e.value as Map),
         );
       }
@@ -2774,7 +2339,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final dirPortadas = await _dirPortadas();
 
     final grupos = <String, List<String>>{};
-    final representantes = <String, _Pista>{};
+    final representantes = <String, Pista>{};
     for (final pista in _pistas) {
       final artista = pista.artista?.trim() ?? '';
       final album = pista.album?.trim() ?? '';
@@ -2920,7 +2485,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   Future<String?> _buscarYDescargarPortada(
     HttpClient cliente,
-    _Pista pista,
+    Pista pista,
     String dirPortadas,
     int generacion,
   ) async {
@@ -3054,11 +2619,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   /// Devuelve las pistas (en el mismo orden) con sus etiquetas leídas.
   /// Las ya conocidas salen de la caché; el resto se lee en un Isolate por lotes.
-  Future<List<_Pista>> _prepararPistas(List<String> rutas) async {
+  Future<List<Pista>> _prepararPistas(List<String> rutas) async {
     await _asegurarCacheMeta();
     final dirPortadas = await _dirPortadas();
 
-    final porRuta = <String, _Pista>{};
+    final porRuta = <String, Pista>{};
     final pendientes = <String>[];
 
     for (final r in rutas) {
@@ -3089,7 +2654,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         'portadas': dirPortadas,
       });
       for (final m in res) {
-        final pista = _Pista.fromMap(m);
+        final pista = Pista.fromMap(m);
         porRuta[pista.ruta] = pista;
         _cacheMeta[pista.ruta] = pista;
       }
@@ -3138,7 +2703,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         content: Row(
           children: [
             Icon(
-              _icono(context, Icons.info_rounded, CupertinoIcons.info_circle),
+              iconoPlataforma(context, Icons.info_rounded, CupertinoIcons.info_circle),
               size: 20,
               color: scheme.onInverseSurface,
             ),
@@ -3181,7 +2746,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     }
   }
 
-  AudioSource _construirFuente(_Pista pista, Uri? artDefault) {
+  AudioSource _construirFuente(Pista pista, Uri? artDefault) {
     final tieneCover = pista.portada != null && File(pista.portada!).existsSync();
     return AudioSource.file(
       pista.ruta,
@@ -3197,7 +2762,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     );
   }
 
-  List<AudioSource> _construirFuentes(List<_Pista> pistas, Uri? artDefault) {
+  List<AudioSource> _construirFuentes(List<Pista> pistas, Uri? artDefault) {
     return pistas.map((e) => _construirFuente(e, artDefault)).toList();
   }
 
@@ -3337,7 +2902,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     await _guardarPersistencia();
   }
 
-  Future<void> _moverAlFinal(_Pista pista) async {
+  Future<void> _moverAlFinal(Pista pista) async {
     if (_player.shuffleModeEnabled) {
       _aviso('Desactiva el aleatorio para cambiar el orden de la cola.');
       return;
@@ -3610,7 +3175,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       context: context,
       backgroundColor: Colors.transparent,
       elevation: 0,
-      barrierColor: _a(scheme.scrim, oscuro ? 0.55 : 0.28),
+      barrierColor: conAlfa(scheme.scrim, oscuro ? 0.55 : 0.28),
       builder: (ctx) {
         final tema = Theme.of(ctx);
         final texto = tema.textTheme;
@@ -3659,11 +3224,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                     decoration: BoxDecoration(
                       color: o.destructiva
                           ? scheme.errorContainer
-                          : _a(scheme.primary, oscuro ? 0.22 : 0.12),
+                          : conAlfa(scheme.primary, oscuro ? 0.22 : 0.12),
                       borderRadius: BorderRadius.circular(Radios.sm),
                     ),
                     child: Icon(
-                      _icono(ctx, o.material, o.cupertino),
+                      iconoPlataforma(ctx, o.material, o.cupertino),
                       size: 20,
                       color: o.destructiva
                           ? scheme.onErrorContainer
@@ -3851,7 +3416,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       elevation: 0,
-      barrierColor: _a(scheme.scrim, oscuro ? 0.55 : 0.28),
+      barrierColor: conAlfa(scheme.scrim, oscuro ? 0.55 : 0.28),
       builder: (ctx) {
         return AnimatedBuilder(
           animation: widget.ajustes,
@@ -3888,19 +3453,19 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                           decoration: BoxDecoration(
                             color: activo
                                 ? scheme.primaryContainer
-                                : _a(scheme.onSurface, oscuro ? 0.06 : 0.04),
+                                : conAlfa(scheme.onSurface, oscuro ? 0.06 : 0.04),
                             borderRadius: BorderRadius.circular(Radios.md),
                             border: Border.all(
                               color: activo
-                                  ? _a(scheme.primary, 0.45)
-                                  : _a(scheme.outlineVariant, 0.5),
+                                  ? conAlfa(scheme.primary, 0.45)
+                                  : conAlfa(scheme.outlineVariant, 0.5),
                             ),
                           ),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
-                                _icono(c, material, cupertino),
+                                iconoPlataforma(c, material, cupertino),
                                 size: 22,
                                 color: activo
                                     ? scheme.onPrimaryContainer
@@ -3928,7 +3493,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
             Widget opcionAcento(AcentoTema acento) {
               final activo = widget.ajustes.acento == acento;
-              final previa = _esquema(Brightness.light, acento);
+              final previa = construirEsquema(Brightness.light, acento);
               return Expanded(
                 child: Semantics(
                   button: true,
@@ -3969,7 +3534,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                 ),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: _a(acento.semilla, 0.35),
+                                    color: conAlfa(acento.semilla, 0.35),
                                     blurRadius: 10,
                                     offset: const Offset(0, 4),
                                   ),
@@ -4006,7 +3571,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
             Widget opcionEstilo(EstiloPortada estilo) {
               final activo = widget.ajustes.estiloPortada == estilo;
-              const ejemplo = _Pista(
+              const ejemplo = Pista(
                 ruta: 'demo',
                 titulo: 'Play.py',
                 artista: 'Play.py',
@@ -4043,7 +3608,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                   width: 2,
                                 ),
                                 color: activo
-                                    ? _a(scheme.primary, oscuro ? 0.18 : 0.08)
+                                    ? conAlfa(scheme.primary, oscuro ? 0.18 : 0.08)
                                     : null,
                               ),
                               child: _PortadaGenerativa(
@@ -4360,7 +3925,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     );
   }
 
-  void _opcionesPista(_Pista pista) {
+  void _opcionesPista(Pista pista) {
     _mostrarHoja(
       titulo: pista.titulo,
       opciones: [
@@ -4445,7 +4010,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final scheme = tema.colorScheme;
     final texto = tema.textTheme;
     final oscuro = tema.brightness == Brightness.dark;
-    final ios = _ios(context);
+    final ios = esIos(context);
     final mensaje = _cargaTexto ?? 'Preparando tu música…';
     final progreso = _progreso;
 
@@ -4460,10 +4025,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               height: 36,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: _a(scheme.primary, oscuro ? 0.22 : 0.12),
+                color: conAlfa(scheme.primary, oscuro ? 0.22 : 0.12),
               ),
               child: Icon(
-                _icono(context, Icons.graphic_eq_rounded, CupertinoIcons.waveform),
+                iconoPlataforma(context, Icons.graphic_eq_rounded, CupertinoIcons.waveform),
                 size: 18,
                 color: scheme.primary,
               ),
@@ -4489,7 +4054,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             value: progreso,
             minHeight: 6,
             color: scheme.primary,
-            backgroundColor: _a(scheme.onSurface, 0.10),
+            backgroundColor: conAlfa(scheme.onSurface, 0.10),
           ),
         ),
       ],
@@ -4502,7 +4067,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           borderRadius: BorderRadius.circular(Radios.xxl),
           boxShadow: [
             BoxShadow(
-              color: _a(scheme.shadow, oscuro ? 0.45 : 0.14),
+              color: conAlfa(scheme.shadow, oscuro ? 0.45 : 0.14),
               blurRadius: 28,
               offset: const Offset(0, 12),
             ),
@@ -4525,11 +4090,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             colors: [scheme.surfaceContainerHigh, scheme.surfaceContainer],
           ),
           border: Border.all(
-            color: _a(scheme.outlineVariant, oscuro ? 0.45 : 0.65),
+            color: conAlfa(scheme.outlineVariant, oscuro ? 0.45 : 0.65),
           ),
           boxShadow: [
             BoxShadow(
-              color: _a(scheme.shadow, oscuro ? 0.45 : 0.16),
+              color: conAlfa(scheme.shadow, oscuro ? 0.45 : 0.16),
               blurRadius: 28,
               offset: const Offset(0, 12),
             ),
@@ -4550,7 +4115,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       children: [
         ModalBarrier(
           dismissible: false,
-          color: _a(scheme.scrim, oscuro ? 0.32 : 0.14),
+          color: conAlfa(scheme.scrim, oscuro ? 0.32 : 0.14),
         ),
         Center(
           child: Padding(
@@ -4572,7 +4137,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     String tip,
     VoidCallback onPressed,
   ) {
-    if (_ios(context)) {
+    if (esIos(context)) {
       return Padding(
         padding: const EdgeInsets.only(left: Espacios.xs),
         child: GlassBox(
@@ -4632,7 +4197,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           Row(
             children: [
               Icon(
-                _icono(
+                iconoPlataforma(
                   context,
                   Icons.queue_music_rounded,
                   CupertinoIcons.music_note_list,
@@ -4664,7 +4229,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               child: Row(
                 children: [
                   Icon(
-                    _icono(
+                    iconoPlataforma(
                       context,
                       Icons.shuffle_rounded,
                       CupertinoIcons.shuffle,
@@ -4694,7 +4259,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   Widget _contenido(SequenceState? estado) {
     final tieneCola = _pistas.isNotEmpty;
     final scheme = Theme.of(context).colorScheme;
-    final ios = _ios(context);
+    final ios = esIos(context);
     final bottomSafe = MediaQuery.of(context).padding.bottom;
 
     final aleatorio = estado?.shuffleModeEnabled ?? false;
@@ -4704,7 +4269,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     // Con aleatorio se muestra el orden de reproducción real; sin él, el
     // orden de la cola (editable con arrastre).
     final mapa = {for (final pi in _pistas) pi.ruta: pi};
-    final visibles = <_Pista>[];
+    final visibles = <Pista>[];
     if (aleatorio && estado != null) {
       for (final s in estado.effectiveSequence) {
         final t = s.tag;
@@ -4821,9 +4386,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final tema = Theme.of(context);
     final texto = tema.textTheme;
     final oscuro = tema.brightness == Brightness.dark;
-    final ios = _ios(context);
+    final ios = esIos(context);
     final icono = Icon(
-      _icono(context, Icons.library_music_rounded, CupertinoIcons.music_note_list),
+      iconoPlataforma(context, Icons.library_music_rounded, CupertinoIcons.music_note_list),
       size: 52,
       color: ios ? scheme.primary : scheme.onPrimaryContainer,
     );
@@ -4846,10 +4411,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             end: Alignment.bottomRight,
             colors: [scheme.primaryContainer, scheme.tertiaryContainer],
           ),
-          border: Border.all(color: _a(Colors.white, oscuro ? 0.12 : 0.55)),
+          border: Border.all(color: conAlfa(Colors.white, oscuro ? 0.12 : 0.55)),
           boxShadow: [
             BoxShadow(
-              color: _a(scheme.primary, oscuro ? 0.30 : 0.18),
+              color: conAlfa(scheme.primary, oscuro ? 0.30 : 0.18),
               blurRadius: 32,
               offset: const Offset(0, 16),
             ),
@@ -4869,8 +4434,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             shape: BoxShape.circle,
             gradient: RadialGradient(
               colors: [
-                _a(scheme.primary, oscuro ? 0.28 : 0.16),
-                _a(scheme.primary, 0),
+                conAlfa(scheme.primary, oscuro ? 0.28 : 0.16),
+                conAlfa(scheme.primary, 0),
               ],
             ),
           ),
@@ -4882,7 +4447,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           child: _BurbujaIcono(
             color: scheme.secondaryContainer,
             iconColor: scheme.onSecondaryContainer,
-            icono: _icono(
+            icono: iconoPlataforma(
               context,
               Icons.music_note_rounded,
               CupertinoIcons.music_note,
@@ -4895,7 +4460,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           child: _BurbujaIcono(
             color: scheme.tertiaryContainer,
             iconColor: scheme.onTertiaryContainer,
-            icono: _icono(
+            icono: iconoPlataforma(
               context,
               Icons.play_arrow_rounded,
               CupertinoIcons.play_fill,
@@ -4957,7 +4522,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               FilledButton.icon(
                 onPressed: _elegirCarpetaInteligente,
                 icon: Icon(
-                  _icono(context, Icons.folder_open_rounded, CupertinoIcons.folder),
+                  iconoPlataforma(context, Icons.folder_open_rounded, CupertinoIcons.folder),
                   size: 20,
                 ),
                 label: const Text('Elegir carpeta de música'),
@@ -4970,7 +4535,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   // ---------- Carátula (la de la pista, generativa o por defecto) ----------
-  Widget _caratula(double tam, {String? portada, _Pista? pista}) {
+  Widget _caratula(double tam, {String? portada, Pista? pista}) {
     final scheme = Theme.of(context).colorScheme;
     final radio = BorderRadius.circular(tam * 0.28);
     final generada = (pista != null && widget.ajustes.portadasGenerativas)
@@ -5000,7 +4565,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             ),
           ),
           child: Icon(
-            _icono(context, Icons.music_note_rounded, CupertinoIcons.music_note),
+            iconoPlataforma(context, Icons.music_note_rounded, CupertinoIcons.music_note),
             color: Colors.white,
             size: tam * 0.5,
           ),
@@ -5032,7 +4597,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   // ---------- Elemento de la cola ----------
   Widget _itemCola(
-    _Pista pista,
+    Pista pista,
     int i, {
     required bool actual,
     required bool reordenable,
@@ -5041,25 +4606,25 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final scheme = tema.colorScheme;
     final texto = tema.textTheme;
     final oscuro = tema.brightness == Brightness.dark;
-    final ios = _ios(context);
+    final ios = esIos(context);
 
     final duracion = _duraciones[pista.ruta] ?? pista.duracion;
     final textoDuracion = duracion != null ? _fmt(duracion) : '--:--';
 
     final colorFondo = actual
         ? (ios
-              ? _a(scheme.primary, oscuro ? 0.24 : 0.14)
+              ? conAlfa(scheme.primary, oscuro ? 0.24 : 0.14)
               : scheme.secondaryContainer)
         : (ios
-              ? _a(
+              ? conAlfa(
                   Colors.white,
                   oscuro ? Cristal.tinteFilaOscuro : Cristal.tinteFilaClaro,
                 )
               : scheme.surfaceContainerHigh);
 
     final colorBorde = actual
-        ? _a(scheme.primary, oscuro ? 0.55 : 0.35)
-        : _a(scheme.outlineVariant, oscuro ? 0.45 : 0.60);
+        ? conAlfa(scheme.primary, oscuro ? 0.55 : 0.35)
+        : conAlfa(scheme.outlineVariant, oscuro ? 0.45 : 0.60);
 
     final colorTitulo = actual
         ? (ios ? scheme.primary : scheme.onSecondaryContainer)
@@ -5067,8 +4632,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
     final colorSecundario = actual
         ? (ios
-              ? _a(scheme.primary, 0.85)
-              : _a(scheme.onSecondaryContainer, 0.78))
+              ? conAlfa(scheme.primary, 0.85)
+              : conAlfa(scheme.onSecondaryContainer, 0.78))
         : scheme.onSurfaceVariant;
 
     const tamMiniatura = 50.0;
@@ -5090,7 +4655,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               child: ClipRRect(
                 borderRadius: radioMiniatura,
                 child: ColoredBox(
-                  color: _a(scheme.scrim, 0.48),
+                  color: conAlfa(scheme.scrim, 0.48),
                   child: const Center(
                     child: _Ecualizador(color: Colors.white),
                   ),
@@ -5112,7 +4677,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               child: ClipRRect(
                 borderRadius: radioMiniatura,
                 child: ColoredBox(
-                  color: _a(scheme.scrim, 0.48),
+                  color: conAlfa(scheme.scrim, 0.48),
                   child: const Center(
                     child: _Ecualizador(color: Colors.white),
                   ),
@@ -5133,20 +4698,20 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             colors: actual
                 ? [scheme.primary, scheme.tertiary]
                 : [
-                    _a(scheme.primary, oscuro ? 0.32 : 0.14),
-                    _a(scheme.tertiary, oscuro ? 0.22 : 0.12),
+                    conAlfa(scheme.primary, oscuro ? 0.32 : 0.14),
+                    conAlfa(scheme.tertiary, oscuro ? 0.22 : 0.12),
                   ],
           ),
           border: actual
               ? null
               : Border.all(
-                  color: _a(scheme.primary, oscuro ? 0.18 : 0.10),
+                  color: conAlfa(scheme.primary, oscuro ? 0.18 : 0.10),
                 ),
         ),
         child: Icon(
           actual
-              ? _icono(context, Icons.graphic_eq_rounded, CupertinoIcons.waveform)
-              : _icono(context, Icons.music_note_rounded, CupertinoIcons.music_note),
+              ? iconoPlataforma(context, Icons.graphic_eq_rounded, CupertinoIcons.waveform)
+              : iconoPlataforma(context, Icons.music_note_rounded, CupertinoIcons.music_note),
           color: actual ? scheme.onPrimary : scheme.primary,
           size: 24,
         ),
@@ -5169,7 +4734,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           ),
           const SizedBox(width: Espacios.xs),
           Icon(
-            _icono(context, Icons.delete_rounded, CupertinoIcons.trash),
+            iconoPlataforma(context, Icons.delete_rounded, CupertinoIcons.trash),
             color: scheme.onError,
             size: 22,
           ),
@@ -5285,13 +4850,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                           height: 44,
                           child: Center(
                             child: Icon(
-                              _icono(
+                              iconoPlataforma(
                                 context,
                                 Icons.drag_handle_rounded,
                                 CupertinoIcons.line_horizontal_3,
                               ),
                               size: 20,
-                              color: _a(scheme.onSurfaceVariant, 0.75),
+                              color: conAlfa(scheme.onSurfaceVariant, 0.75),
                             ),
                           ),
                         ),
@@ -5354,12 +4919,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final scheme = tema.colorScheme;
     final texto = tema.textTheme;
     final oscuro = tema.brightness == Brightness.dark;
-    final ios = _ios(context);
+    final ios = esIos(context);
 
     final tag = estado?.currentSource?.tag;
     final item = tag is MediaItem ? tag : null;
     final portada = item?.extras?['portada'] as String?;
-    _Pista? pistaActual;
+    Pista? pistaActual;
     if (item != null) {
       for (final p in _pistas) {
         if (p.ruta == item.id) {
@@ -5400,7 +4965,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                 borderRadius: BorderRadius.circular(tamCaratula * 0.28),
                 boxShadow: [
                   BoxShadow(
-                    color: _a(scheme.shadow, oscuro ? 0.40 : 0.18),
+                    color: conAlfa(scheme.shadow, oscuro ? 0.40 : 0.18),
                     blurRadius: 14,
                     offset: const Offset(0, 6),
                   ),
@@ -5462,13 +5027,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             ),
                     const SizedBox(width: Espacios.xs),
                     Icon(
-                      _icono(
+                      iconoPlataforma(
                         context,
                         Icons.keyboard_arrow_up_rounded,
                         CupertinoIcons.chevron_up,
                       ),
                       size: 20,
-                      color: _a(scheme.onSurfaceVariant, 0.8),
+                      color: conAlfa(scheme.onSurfaceVariant, 0.8),
                     ),
                   ],
                 ),
@@ -5495,7 +5060,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           borderRadius: radioPanel,
           boxShadow: [
             BoxShadow(
-              color: _a(scheme.shadow, oscuro ? 0.45 : 0.14),
+              color: conAlfa(scheme.shadow, oscuro ? 0.45 : 0.14),
               blurRadius: 28,
               offset: const Offset(0, 12),
             ),
@@ -5519,11 +5084,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           colors: [scheme.surfaceContainerHigh, scheme.surfaceContainer],
         ),
         border: Border.all(
-          color: _a(scheme.outlineVariant, oscuro ? 0.45 : 0.65),
+          color: conAlfa(scheme.outlineVariant, oscuro ? 0.45 : 0.65),
         ),
         boxShadow: [
           BoxShadow(
-            color: _a(scheme.shadow, oscuro ? 0.45 : 0.16),
+            color: conAlfa(scheme.shadow, oscuro ? 0.45 : 0.16),
             blurRadius: 32,
             offset: const Offset(0, 12),
           ),
@@ -5564,9 +5129,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   data: SliderTheme.of(context).copyWith(
                     trackHeight: 4,
                     activeTrackColor: scheme.primary,
-                    inactiveTrackColor: _a(scheme.onSurface, 0.12),
+                    inactiveTrackColor: conAlfa(scheme.onSurface, 0.12),
                     thumbColor: scheme.primary,
-                    overlayColor: _a(scheme.primary, 0.14),
+                    overlayColor: conAlfa(scheme.primary, 0.14),
                     thumbShape: const RoundSliderThumbShape(
                       enabledThumbRadius: 6,
                       elevation: 0,
@@ -5613,7 +5178,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final tema = Theme.of(context);
     final scheme = tema.colorScheme;
     final oscuro = tema.brightness == Brightness.dark;
-    final ios = _ios(context);
+    final ios = esIos(context);
     const tamPlay = 64.0;
 
     Widget botonSecundario({
@@ -5629,7 +5194,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           fixedSize: const Size(44, 44),
           foregroundColor: activo ? scheme.primary : scheme.onSurfaceVariant,
           backgroundColor: activo
-              ? _a(scheme.primary, oscuro ? 0.22 : 0.12)
+              ? conAlfa(scheme.primary, oscuro ? 0.22 : 0.12)
               : Colors.transparent,
         ),
         icon: Icon(icono),
@@ -5647,7 +5212,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             shape: BoxShape.circle,
             boxShadow: [
               BoxShadow(
-                color: _a(scheme.primary, oscuro ? 0.45 : 0.30),
+                color: conAlfa(scheme.primary, oscuro ? 0.45 : 0.30),
                 blurRadius: 18,
                 offset: const Offset(0, 8),
               ),
@@ -5656,7 +5221,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           child: GlassBox(
             radius: tamPlay / 2,
             blur: Cristal.blurControl,
-            tinte: _a(scheme.primary, 0.92),
+            tinte: conAlfa(scheme.primary, 0.92),
             child: SizedBox(
               width: tamPlay,
               height: tamPlay,
@@ -5679,7 +5244,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           disabledBackgroundColor: scheme.primary,
           disabledForegroundColor: scheme.onPrimary,
           elevation: 4,
-          shadowColor: _a(scheme.primary, 0.55),
+          shadowColor: conAlfa(scheme.primary, 0.55),
           iconSize: 32,
         ),
         icon: hijo,
@@ -5698,7 +5263,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             return botonSecundario(
               activo: activo,
               tip: 'Aleatorio',
-              icono: _icono(context, Icons.shuffle_rounded, CupertinoIcons.shuffle),
+              icono: iconoPlataforma(context, Icons.shuffle_rounded, CupertinoIcons.shuffle),
               onPressed: () async {
                 if (!activo) await _player.shuffle();
                 await _player.setShuffleModeEnabled(!activo);
@@ -5715,7 +5280,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             foregroundColor: scheme.onSurface,
           ),
           icon: Icon(
-            _icono(context, Icons.skip_previous_rounded, CupertinoIcons.backward_fill),
+            iconoPlataforma(context, Icons.skip_previous_rounded, CupertinoIcons.backward_fill),
           ),
           onPressed: _player.seekToPrevious,
         ),
@@ -5736,7 +5301,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   child: CircularProgressIndicator(
                     strokeWidth: 2.4,
                     color: scheme.onPrimary,
-                    backgroundColor: _a(scheme.onPrimary, 0.25),
+                    backgroundColor: conAlfa(scheme.onPrimary, 0.25),
                   ),
                 ),
               );
@@ -5771,7 +5336,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             foregroundColor: scheme.onSurface,
           ),
           icon: Icon(
-            _icono(context, Icons.skip_next_rounded, CupertinoIcons.forward_fill),
+            iconoPlataforma(context, Icons.skip_next_rounded, CupertinoIcons.forward_fill),
           ),
           onPressed: _player.seekToNext,
         ),
@@ -5783,8 +5348,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             const orden = [LoopMode.off, LoopMode.all, LoopMode.one];
             final activo = modo != LoopMode.off;
             final iconoModo = modo == LoopMode.one
-                ? _icono(context, Icons.repeat_one_rounded, CupertinoIcons.repeat_1)
-                : _icono(context, Icons.repeat_rounded, CupertinoIcons.repeat);
+                ? iconoPlataforma(context, Icons.repeat_one_rounded, CupertinoIcons.repeat_1)
+                : iconoPlataforma(context, Icons.repeat_rounded, CupertinoIcons.repeat);
             return botonSecundario(
               activo: activo,
               tip: 'Repetir',
