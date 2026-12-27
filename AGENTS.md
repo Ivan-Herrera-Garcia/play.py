@@ -35,6 +35,7 @@
 - El look se bifurca por plataforma con `_ios(context)` y `_icono(context, material, cupertino)`: **iOS = estilo glass** (`GlassBox`, iconos Cupertino, `BouncingScrollPhysics`) y **Android = Material 3** (superficies tonales, iconos Material). Cualquier widget/icono nuevo debe respetar ambos caminos.
 - `_tema(brillo, acento)` usa `ColorScheme.fromSeed` con el acento elegido (`Aurora` `0xFF6C47FF` por defecto) y `ThemeMode` persistido (`tema_modo`); `Aurora` conserva secundarios/terciarios curados en `Paleta`.
 - El panel flotante reserva `_kAlturaPanel` (280) al final de la lista, más `_kAlturaVisualizador` (42) cuando el visualizador está activo; si cambias el panel o el visualizador, ajusta esas constantes.
+- Pantalla completa "Ahora suena": se abre tocando el encabezado del panel (chevron arriba); muestra la portada grande animada mientras reproduce (fase en los `CustomPainter` para Aurora/Vinilo/Monograma y respiración para fotos), reutiliza `_VisualizadorAudio` con altura grande si está activo y oculta el del panel mientras la ruta está abierta para no duplicar el `Visualizer`; en pausa la animación se congela y respeta `MediaQuery.disableAnimations`.
 
 ## Configuración nativa que no debes romper
 

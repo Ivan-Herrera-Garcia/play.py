@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math' show min, pi, sin;
+import 'dart:math' show cos, min, pi, sin;
 import 'dart:typed_data' show BytesBuilder, Uint8List;
 import 'dart:ui' as ui;
 
@@ -1103,11 +1103,15 @@ class _PortadaGenerativa extends StatelessWidget {
     required this.pista,
     required this.tam,
     required this.estilo,
+    this.radio,
+    this.fase = 0,
   });
 
   final _Pista pista;
   final double tam;
   final EstiloPortada estilo;
+  final BorderRadius? radio;
+  final double fase;
 
   @override
   Widget build(BuildContext context) {
@@ -1117,9 +1121,9 @@ class _PortadaGenerativa extends StatelessWidget {
     final Widget arte;
     switch (estilo) {
       case EstiloPortada.aurora:
-        arte = CustomPaint(painter: _PintorAurora(semilla, colores));
+        arte = CustomPaint(painter: _PintorAurora(semilla, colores, fase));
       case EstiloPortada.vinilo:
-        arte = CustomPaint(painter: _PintorVinilo(semilla, colores));
+        arte = CustomPaint(painter: _PintorVinilo(semilla, colores, fase));
       case EstiloPortada.monograma:
         final medio = Color.lerp(colores[0], colores[1], 0.5)!;
         final tinta =
@@ -1127,7 +1131,7 @@ class _PortadaGenerativa extends StatelessWidget {
             ? Colors.white
             : Paleta.claroTexto;
         arte = CustomPaint(
-          painter: _PintorMonograma(semilla, colores),
+          painter: _PintorMonograma(semilla, colores, fase),
           child: Center(
             child: Text(
               _inicialPortada(pista),
@@ -1151,17 +1155,18 @@ class _PortadaGenerativa extends StatelessWidget {
     }
 
     return ClipRRect(
-      borderRadius: BorderRadius.circular(tam * 0.28),
+      borderRadius: radio ?? BorderRadius.circular(tam * 0.28),
       child: SizedBox(width: tam, height: tam, child: arte),
     );
   }
 }
 
 class _PintorAurora extends CustomPainter {
-  const _PintorAurora(this.semilla, this.colores);
+  const _PintorAurora(this.semilla, this.colores, this.fase);
 
   final int semilla;
   final List<Color> colores;
+  final double fase;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1189,10 +1194,10 @@ class _PintorAurora extends CustomPainter {
       );
     }
 
-    final x1 = 0.15 + ((semilla & 0xFF) / 255) * 0.35;
-    final y1 = 0.10 + (((semilla >> 8) & 0xFF) / 255) * 0.35;
-    final x2 = 0.60 + (((semilla >> 16) & 0xFF) / 255) * 0.25;
-    final y2 = 0.55 + (((semilla >> 24) & 0xFF) / 255) * 0.30;
+    final x1 = 0.15 + ((semilla & 0xFF) / 255) * 0.35 + 0.05 * sin(fase + 0.4);
+    final y1 = 0.10 + (((semilla >> 8) & 0xFF) / 255) * 0.35 + 0.04 * cos(fase * 0.8);
+    final x2 = 0.60 + (((semilla >> 16) & 0xFF) / 255) * 0.25 + 0.05 * sin(fase * 0.9 + 2.0);
+    final y2 = 0.55 + (((semilla >> 24) & 0xFF) / 255) * 0.30 + 0.04 * cos(fase + 1.3);
     mancha(
       Offset(r * x1, r * y1),
       r * (0.62 + ((semilla >> 4) & 7) / 100),
@@ -1204,7 +1209,14 @@ class _PintorAurora extends CustomPainter {
 
     final onda = Path()
       ..moveTo(0, r * (0.60 + ((semilla >> 12) & 7) / 50))
-      ..cubicTo(r * 0.35, r * 0.46, r * 0.68, r * 0.80, r, r * 0.52)
+      ..cubicTo(
+        r * 0.35,
+        r * (0.46 + 0.05 * sin(fase)),
+        r * 0.68,
+        r * (0.80 + 0.05 * cos(fase * 0.9)),
+        r,
+        r * 0.52,
+      )
       ..lineTo(r, r)
       ..lineTo(0, r)
       ..close();
@@ -1222,16 +1234,18 @@ class _PintorAurora extends CustomPainter {
   @override
   bool shouldRepaint(covariant _PintorAurora oldDelegate) =>
       oldDelegate.semilla != semilla ||
+      oldDelegate.fase != fase ||
       oldDelegate.colores[0] != colores[0] ||
       oldDelegate.colores[1] != colores[1] ||
       oldDelegate.colores[2] != colores[2];
 }
 
 class _PintorVinilo extends CustomPainter {
-  const _PintorVinilo(this.semilla, this.colores);
+  const _PintorVinilo(this.semilla, this.colores, this.fase);
 
   final int semilla;
   final List<Color> colores;
+  final double fase;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1266,6 +1280,10 @@ class _PintorVinilo extends CustomPainter {
       radioDisco,
       Paint()..color = _a(Colors.black, 0.26),
     );
+    canvas.save();
+    canvas.translate(centro.dx, centro.dy);
+    canvas.rotate(fase);
+    canvas.translate(-centro.dx, -centro.dy);
     canvas.drawCircle(
       centro,
       radioDisco,
@@ -1322,21 +1340,30 @@ class _PintorVinilo extends CustomPainter {
       radioDisco * 0.055,
       Paint()..color = const Color(0xFF14121B),
     );
+    // Punto guía en la etiqueta para que el giro sea perceptible.
+    canvas.drawCircle(
+      Offset(centro.dx, centro.dy - radioEtiqueta * 0.62),
+      radioEtiqueta * 0.14,
+      Paint()..color = _a(Colors.white, 0.85),
+    );
+    canvas.restore();
   }
 
   @override
   bool shouldRepaint(covariant _PintorVinilo oldDelegate) =>
       oldDelegate.semilla != semilla ||
+      oldDelegate.fase != fase ||
       oldDelegate.colores[0] != colores[0] ||
       oldDelegate.colores[1] != colores[1] ||
       oldDelegate.colores[2] != colores[2];
 }
 
 class _PintorMonograma extends CustomPainter {
-  const _PintorMonograma(this.semilla, this.colores);
+  const _PintorMonograma(this.semilla, this.colores, this.fase);
 
   final int semilla;
   final List<Color> colores;
+  final double fase;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1352,19 +1379,23 @@ class _PintorMonograma extends CustomPainter {
           colors: [colores[0], colores[1]],
         ).createShader(rect),
     );
+    final orbita = Offset(
+      sin(fase) * r * 0.045,
+      cos(fase) * r * 0.045,
+    );
     canvas.drawCircle(
-      Offset(r * 0.82, r * 0.20),
-      r * 0.42,
+      Offset(r * 0.82, r * 0.20) + orbita,
+      r * (0.42 + 0.03 * sin(fase * 0.8)),
       Paint()..color = _a(colores[2], 0.38),
     );
     canvas.drawCircle(
-      Offset(r * (0.05 + ((semilla & 7) / 7) * 0.15), r * 0.95),
-      r * 0.48,
+      Offset(r * (0.05 + ((semilla & 7) / 7) * 0.15), r * 0.95) - orbita,
+      r * (0.48 + 0.025 * cos(fase)),
       Paint()..color = _a(Colors.white, 0.10),
     );
     canvas.drawCircle(
       Offset(r * 0.5, r * 0.5),
-      r * 0.36,
+      r * (0.36 + 0.015 * sin(fase * 0.9 + 1.2)),
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = r * 0.025
@@ -1375,6 +1406,7 @@ class _PintorMonograma extends CustomPainter {
   @override
   bool shouldRepaint(covariant _PintorMonograma oldDelegate) =>
       oldDelegate.semilla != semilla ||
+      oldDelegate.fase != fase ||
       oldDelegate.colores[0] != colores[0] ||
       oldDelegate.colores[1] != colores[1] ||
       oldDelegate.colores[2] != colores[2];
@@ -1389,11 +1421,13 @@ class _VisualizadorAudio extends StatefulWidget {
     required this.player,
     required this.ios,
     required this.onFallo,
+    this.alto = 34,
   });
 
   final AudioPlayer player;
   final bool ios;
   final ValueChanged<String> onFallo;
+  final double alto;
 
   @override
   State<_VisualizadorAudio> createState() => _VisualizadorAudioState();
@@ -1585,7 +1619,7 @@ class _VisualizadorAudioState extends State<_VisualizadorAudio>
     return ExcludeSemantics(
       child: RepaintBoundary(
         child: SizedBox(
-          height: 34,
+          height: widget.alto,
           width: double.infinity,
           child: CustomPaint(
             painter: _PintorVisualizador(
@@ -1641,6 +1675,561 @@ class _PintorVisualizador extends CustomPainter {
       !listEquals(oldDelegate.bandas, bandas) ||
       oldDelegate.colorA != colorA ||
       oldDelegate.colorB != colorB;
+}
+
+// ======================= Pantalla completa "Ahora suena" =======================
+
+class _PantallaAhoraSuena extends StatefulWidget {
+  const _PantallaAhoraSuena({
+    required this.player,
+    required this.ajustes,
+    required this.pistas,
+  });
+
+  final AudioPlayer player;
+  final ControladorAjustes ajustes;
+  final List<_Pista> pistas;
+
+  @override
+  State<_PantallaAhoraSuena> createState() => _PantallaAhoraSuenaState();
+}
+
+class _PantallaAhoraSuenaState extends State<_PantallaAhoraSuena>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _animacion;
+  StreamSubscription<PlayerState>? _subEstado;
+  bool _reproduciendo = false;
+  late bool _visualizadorActivo;
+
+  @override
+  void initState() {
+    super.initState();
+    _visualizadorActivo = widget.ajustes.visualizadorActivo;
+    _animacion = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 8),
+    );
+    final estado = widget.player.playerState;
+    _reproduciendo = _estaSonando(estado);
+    if (_reproduciendo) _animacion.repeat();
+    _subEstado = widget.player.playerStateStream.listen((estado) {
+      if (!mounted) return;
+      final sonando = _estaSonando(estado);
+      if (sonando == _reproduciendo) return;
+      _reproduciendo = sonando;
+      if (sonando) {
+        _animacion.repeat();
+      } else {
+        _animacion.stop();
+      }
+    });
+  }
+
+  bool _estaSonando(PlayerState estado) =>
+      estado.playing &&
+      estado.processingState != ProcessingState.idle &&
+      estado.processingState != ProcessingState.completed;
+
+  @override
+  void dispose() {
+    _subEstado?.cancel();
+    _animacion.dispose();
+    super.dispose();
+  }
+
+  void _alFallarVisualizador(String codigo) {
+    if (!mounted) return;
+    setState(() => _visualizadorActivo = false);
+    unawaited(widget.ajustes.establecerVisualizador(false));
+    final mensaje = codigo == 'permiso'
+        ? 'Se requiere permiso de micrófono para el visualizador; quedó desactivado.'
+        : 'Este dispositivo no pudo iniciar el visualizador de audio; quedó desactivado.';
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(mensaje)));
+  }
+
+  _Pista? _buscarPista(String? ruta) {
+    if (ruta == null) return null;
+    for (final p in widget.pistas) {
+      if (p.ruta == ruta) return p;
+    }
+    return null;
+  }
+
+  String _fmt(Duration d) {
+    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return d.inHours > 0 ? '${d.inHours}:$m:$s' : '$m:$s';
+  }
+
+  Widget _portada(_Pista? pista, String? portada, double tam, double fase) {
+    final radio = BorderRadius.circular(38);
+    final ruta = portada ?? pista?.portada;
+    if (ruta != null && File(ruta).existsSync()) {
+      return ClipRRect(
+        borderRadius: radio,
+        child: Image.file(
+          File(ruta),
+          width: tam,
+          height: tam,
+          fit: BoxFit.cover,
+          cacheWidth: (tam * 2).round(),
+          errorBuilder: (c, e, s) => _portadaRespaldo(pista, tam, fase),
+        ),
+      );
+    }
+    return _portadaRespaldo(pista, tam, fase);
+  }
+
+  Widget _portadaRespaldo(_Pista? pista, double tam, double fase) {
+    if (pista != null && widget.ajustes.portadasGenerativas) {
+      return _PortadaGenerativa(
+        pista: pista,
+        tam: tam,
+        estilo: widget.ajustes.estiloPortada,
+        radio: BorderRadius.circular(38),
+        fase: fase,
+      );
+    }
+    final scheme = Theme.of(context).colorScheme;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(38),
+      child: Container(
+        width: tam,
+        height: tam,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [scheme.primary, scheme.tertiary],
+          ),
+        ),
+        child: Icon(
+          _icono(context, Icons.music_note_rounded, CupertinoIcons.music_note),
+          color: Colors.white,
+          size: tam * 0.42,
+        ),
+      ),
+    );
+  }
+
+  Widget _barraProgreso() {
+    final tema = Theme.of(context);
+    final scheme = tema.colorScheme;
+    final texto = tema.textTheme;
+    return StreamBuilder<Duration?>(
+      stream: widget.player.durationStream,
+      builder: (context, durSnap) {
+        final total = durSnap.data ?? Duration.zero;
+        return StreamBuilder<Duration>(
+          stream: widget.player.positionStream,
+          builder: (context, posSnap) {
+            var pos = posSnap.data ?? Duration.zero;
+            if (pos > total) pos = total;
+            final estilo = texto.labelMedium?.copyWith(
+              color: scheme.onSurfaceVariant,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            );
+            return Column(
+              children: [
+                SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    trackHeight: 5,
+                    activeTrackColor: scheme.primary,
+                    inactiveTrackColor: _a(scheme.onSurface, 0.12),
+                    thumbColor: scheme.primary,
+                    overlayColor: _a(scheme.primary, 0.14),
+                    thumbShape: const RoundSliderThumbShape(
+                      enabledThumbRadius: 7,
+                      elevation: 0,
+                      pressedElevation: 2,
+                    ),
+                    overlayShape: const RoundSliderOverlayShape(
+                      overlayRadius: 20,
+                    ),
+                    trackShape: const RoundedRectSliderTrackShape(),
+                  ),
+                  child: Slider(
+                    value: pos.inMilliseconds.toDouble(),
+                    max: total.inMilliseconds.toDouble().clamp(
+                      1,
+                      double.infinity,
+                    ),
+                    onChanged: (v) => widget.player.seek(
+                      Duration(milliseconds: v.round()),
+                    ),
+                    semanticFormatterCallback: (v) =>
+                        _fmt(Duration(milliseconds: v.round())),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: Espacios.xs),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        _fmt(pos),
+                        style: estilo?.copyWith(
+                          color: scheme.onSurface,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(_fmt(total), style: estilo),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _botonSecundario({
+    required bool activo,
+    required IconData icono,
+    required String tip,
+    required VoidCallback onPressed,
+  }) {
+    final tema = Theme.of(context);
+    final scheme = tema.colorScheme;
+    final oscuro = tema.brightness == Brightness.dark;
+    return IconButton(
+      tooltip: tip,
+      iconSize: 26,
+      style: IconButton.styleFrom(
+        fixedSize: const Size(48, 48),
+        foregroundColor: activo ? scheme.primary : scheme.onSurfaceVariant,
+        backgroundColor: activo
+            ? _a(scheme.primary, oscuro ? 0.22 : 0.12)
+            : Colors.transparent,
+      ),
+      icon: Icon(icono),
+      onPressed: onPressed,
+    );
+  }
+
+  Widget _botonPlay({required Widget hijo, required VoidCallback? onPressed}) {
+    final tema = Theme.of(context);
+    final scheme = tema.colorScheme;
+    final oscuro = tema.brightness == Brightness.dark;
+    final ios = _ios(context);
+    const tam = 78.0;
+    if (ios) {
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          boxShadow: [
+            BoxShadow(
+              color: _a(scheme.primary, oscuro ? 0.45 : 0.30),
+              blurRadius: 22,
+              offset: const Offset(0, 10),
+            ),
+          ],
+        ),
+        child: GlassBox(
+          radius: tam / 2,
+          blur: Cristal.blurControl,
+          tinte: _a(scheme.primary, 0.92),
+          child: SizedBox(
+            width: tam,
+            height: tam,
+            child: IconButton(
+              iconSize: 38,
+              color: scheme.onPrimary,
+              icon: hijo,
+              onPressed: onPressed,
+            ),
+          ),
+        ),
+      );
+    }
+    return IconButton.filled(
+      style: IconButton.styleFrom(
+        fixedSize: const Size(tam, tam),
+        shape: const CircleBorder(),
+        backgroundColor: scheme.primary,
+        foregroundColor: scheme.onPrimary,
+        disabledBackgroundColor: scheme.primary,
+        disabledForegroundColor: scheme.onPrimary,
+        elevation: 5,
+        shadowColor: _a(scheme.primary, 0.55),
+        iconSize: 40,
+      ),
+      icon: hijo,
+      onPressed: onPressed,
+    );
+  }
+
+  Widget _controles() {
+    final scheme = Theme.of(context).colorScheme;
+    final ios = _ios(context);
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        StreamBuilder<bool>(
+          stream: widget.player.shuffleModeEnabledStream,
+          builder: (context, snap) {
+            final activo = snap.data ?? false;
+            return _botonSecundario(
+              activo: activo,
+              tip: 'Aleatorio',
+              icono: _icono(context, Icons.shuffle_rounded, CupertinoIcons.shuffle),
+              onPressed: () async {
+                if (!activo) await widget.player.shuffle();
+                await widget.player.setShuffleModeEnabled(!activo);
+              },
+            );
+          },
+        ),
+        IconButton(
+          tooltip: 'Anterior',
+          iconSize: 38,
+          style: IconButton.styleFrom(
+            fixedSize: const Size(58, 58),
+            foregroundColor: scheme.onSurface,
+          ),
+          icon: Icon(
+            _icono(context, Icons.skip_previous_rounded, CupertinoIcons.backward_fill),
+          ),
+          onPressed: widget.player.seekToPrevious,
+        ),
+        StreamBuilder<PlayerState>(
+          stream: widget.player.playerStateStream,
+          builder: (context, snap) {
+            final estado = snap.data;
+            final procesando = estado?.processingState;
+            final cargando =
+                procesando == ProcessingState.loading ||
+                procesando == ProcessingState.buffering;
+            if (cargando) {
+              return _botonPlay(
+                onPressed: null,
+                hijo: SizedBox(
+                  width: 26,
+                  height: 26,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.8,
+                    color: scheme.onPrimary,
+                    backgroundColor: _a(scheme.onPrimary, 0.25),
+                  ),
+                ),
+              );
+            }
+            final sonando = estado?.playing ?? false;
+            final icono = ios
+                ? (sonando ? CupertinoIcons.pause_fill : CupertinoIcons.play_fill)
+                : (sonando ? Icons.pause_rounded : Icons.play_arrow_rounded);
+            return _botonPlay(
+              onPressed: sonando ? widget.player.pause : widget.player.play,
+              hijo: AnimatedSwitcher(
+                duration: Movimiento.rapida,
+                switchInCurve: Movimiento.curva,
+                transitionBuilder: (hijo, animacion) => FadeTransition(
+                  opacity: animacion,
+                  child: ScaleTransition(
+                    scale: Tween<double>(begin: 0.85, end: 1).animate(animacion),
+                    child: hijo,
+                  ),
+                ),
+                child: Icon(icono, key: ValueKey(sonando)),
+              ),
+            );
+          },
+        ),
+        IconButton(
+          tooltip: 'Siguiente',
+          iconSize: 38,
+          style: IconButton.styleFrom(
+            fixedSize: const Size(58, 58),
+            foregroundColor: scheme.onSurface,
+          ),
+          icon: Icon(
+            _icono(context, Icons.skip_next_rounded, CupertinoIcons.forward_fill),
+          ),
+          onPressed: widget.player.seekToNext,
+        ),
+        StreamBuilder<LoopMode>(
+          stream: widget.player.loopModeStream,
+          builder: (context, snap) {
+            final modo = snap.data ?? LoopMode.off;
+            const orden = [LoopMode.off, LoopMode.all, LoopMode.one];
+            final activo = modo != LoopMode.off;
+            final icono = modo == LoopMode.one
+                ? _icono(context, Icons.repeat_one_rounded, CupertinoIcons.repeat_1)
+                : _icono(context, Icons.repeat_rounded, CupertinoIcons.repeat);
+            return _botonSecundario(
+              activo: activo,
+              tip: 'Repetir',
+              icono: icono,
+              onPressed: () => widget.player.setLoopMode(
+                orden[(orden.indexOf(modo) + 1) % orden.length],
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final scheme = tema.colorScheme;
+    final texto = tema.textTheme;
+    final ios = _ios(context);
+    final ancho = MediaQuery.sizeOf(context).width;
+    final tamPortada = (ancho - 76).clamp(180.0, 350.0).toDouble();
+
+    return Scaffold(
+      body: Stack(
+        children: [
+          const Positioned.fill(child: _Fondo()),
+          SafeArea(
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: Espacios.xs,
+                    vertical: Espacios.xxs,
+                  ),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        tooltip: 'Cerrar',
+                        iconSize: 28,
+                        icon: Icon(
+                          _icono(
+                            context,
+                            Icons.keyboard_arrow_down_rounded,
+                            CupertinoIcons.chevron_down,
+                          ),
+                        ),
+                        onPressed: () => Navigator.of(context).maybePop(),
+                      ),
+                      Expanded(
+                        child: Text(
+                          'Reproduciendo',
+                          textAlign: TextAlign.center,
+                          style: texto.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 48),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: StreamBuilder<SequenceState?>(
+                    stream: widget.player.sequenceStateStream,
+                    builder: (context, seqSnap) {
+                      final estado = seqSnap.data;
+                      final tag = estado?.currentSource?.tag;
+                      final item = tag is MediaItem ? tag : null;
+                      final pista = _buscarPista(item?.id);
+                      final portada = item?.extras?['portada'] as String?;
+                      final subtitulo = [
+                        item?.artist,
+                        item?.album,
+                      ].whereType<String>().where((s) => s.isNotEmpty).join(' · ');
+
+                      return SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(
+                          Espacios.xl,
+                          Espacios.sm,
+                          Espacios.xl,
+                          Espacios.lg,
+                        ),
+                        child: Column(
+                          children: [
+                            const SizedBox(height: Espacios.xs),
+                            AnimatedBuilder(
+                              animation: _animacion,
+                              builder: (context, _) {
+                                final fase =
+                                    MediaQuery.disableAnimationsOf(context)
+                                    ? 0.0
+                                    : _animacion.value * 2 * pi;
+                                final escala = 1 + 0.014 * sin(fase);
+                                return DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(38),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: _a(
+                                          scheme.primary,
+                                          0.24 + 0.08 * sin(fase),
+                                        ),
+                                        blurRadius: 44,
+                                        spreadRadius: 2,
+                                        offset: const Offset(0, 18),
+                                      ),
+                                    ],
+                                  ),
+                                  child: Transform.scale(
+                                    scale: escala,
+                                    child: _portada(
+                                      pista,
+                                      portada,
+                                      tamPortada,
+                                      fase,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                            const SizedBox(height: Espacios.xl),
+                            Text(
+                              item?.title ?? 'Nada en reproducción',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: texto.headlineSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.4,
+                              ),
+                            ),
+                            if (subtitulo.isNotEmpty) ...[
+                              const SizedBox(height: Espacios.xs),
+                              Text(
+                                subtitulo,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: texto.bodyMedium?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                            if (_visualizadorActivo) ...[
+                              const SizedBox(height: Espacios.lg),
+                              _VisualizadorAudio(
+                                player: widget.player,
+                                ios: ios,
+                                alto: 84,
+                                onFallo: _alFallarVisualizador,
+                              ),
+                            ],
+                            const SizedBox(height: Espacios.md),
+                            _barraProgreso(),
+                            const SizedBox(height: Espacios.xs),
+                            _controles(),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 // ======================= Modelo de pista y metadatos =======================
@@ -2029,6 +2618,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   bool _guardadoCachePendiente = false;
   int _generacionDescarga = 0;
   bool _descargaPendiente = false;
+  bool _pantallaCompleta = false;
 
   @override
   void initState() {
@@ -4180,7 +4770,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             child: SizedBox(
               height:
                   _kAlturaPanel +
-                  (widget.ajustes.visualizadorActivo
+                  (widget.ajustes.visualizadorActivo && !_pantallaCompleta
                       ? _kAlturaVisualizador
                       : 0) +
                   bottomSafe,
@@ -4684,6 +5274,46 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   // ---------- Panel flotante "Reproduciendo" ----------
+  // ---------- Pantalla completa "Ahora suena" ----------
+  Future<void> _abrirReproductorCompleto() async {
+    if (_pantallaCompleta) return;
+    setState(() => _pantallaCompleta = true);
+    try {
+      await Navigator.of(context).push(
+        PageRouteBuilder<void>(
+          transitionDuration: Movimiento.media,
+          reverseTransitionDuration: Movimiento.media,
+          pageBuilder: (context, animation, secondaryAnimation) =>
+              _PantallaAhoraSuena(
+                player: _player,
+                ajustes: widget.ajustes,
+                pistas: _pistas,
+              ),
+          transitionsBuilder:
+              (context, animation, secondaryAnimation, child) {
+                final curva = CurvedAnimation(
+                  parent: animation,
+                  curve: Movimiento.curva,
+                  reverseCurve: Curves.easeInCubic,
+                );
+                return FadeTransition(
+                  opacity: curva,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0, 0.08),
+                      end: Offset.zero,
+                    ).animate(curva),
+                    child: child,
+                  ),
+                );
+              },
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _pantallaCompleta = false);
+    }
+  }
+
   Widget _panel(SequenceState? estado) {
     final tema = Theme.of(context);
     final scheme = tema.colorScheme;
@@ -4720,9 +5350,17 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final contenido = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Row(
-          children: [
-            DecoratedBox(
+        Semantics(
+          button: true,
+          label: 'Abrir reproductor en pantalla completa',
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(Radios.lg),
+              onTap: _abrirReproductorCompleto,
+              child: Row(
+                children: [
+                  DecoratedBox(
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(tamCaratula * 0.28),
                 boxShadow: [
@@ -4787,10 +5425,23 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                 ),
               ),
             ),
-          ],
-        ),
+                    const SizedBox(width: Espacios.xs),
+                    Icon(
+                      _icono(
+                        context,
+                        Icons.keyboard_arrow_up_rounded,
+                        CupertinoIcons.chevron_up,
+                      ),
+                      size: 20,
+                      color: _a(scheme.onSurfaceVariant, 0.8),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         const SizedBox(height: Espacios.xs),
-        if (widget.ajustes.visualizadorActivo) ...[
+        if (widget.ajustes.visualizadorActivo && !_pantallaCompleta) ...[
           _VisualizadorAudio(
             player: _player,
             ios: ios,
