@@ -2097,6 +2097,16 @@ class _PantallaAhoraSuenaState extends State<_PantallaAhoraSuena>
                   ),
                   child: Row(
                     children: [
+                      const SizedBox(width: 48),
+                      Expanded(
+                        child: Text(
+                          'Reproduciendo',
+                          textAlign: TextAlign.center,
+                          style: texto.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
                       IconButton(
                         tooltip: 'Cerrar',
                         iconSize: 28,
@@ -2109,16 +2119,6 @@ class _PantallaAhoraSuenaState extends State<_PantallaAhoraSuena>
                         ),
                         onPressed: () => Navigator.of(context).maybePop(),
                       ),
-                      Expanded(
-                        child: Text(
-                          'Reproduciendo',
-                          textAlign: TextAlign.center,
-                          style: texto.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 48),
                     ],
                   ),
                 ),
@@ -4719,18 +4719,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           ? const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics())
           : const AlwaysScrollableScrollPhysics(),
       slivers: [
-        SliverAppBar.large(
+        SliverAppBar(
           pinned: true,
           backgroundColor: Colors.transparent,
           surfaceTintColor: Colors.transparent,
           scrolledUnderElevation: 0,
-          title: Text(
-            'Play.py',
-            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-              fontWeight: FontWeight.w800,
-              letterSpacing: ios ? -0.6 : -0.2,
-            ),
-          ),
           actions: [
             _accion(
               Icons.folder_open_rounded,
