@@ -43,15 +43,30 @@ El repositorio incluye además **`music.py`**, una herramienta en Python para de
 
 #### Capturas del rediseño (Pixel_9, Android 15)
 
-| Inicio (oscuro) | “Ahora suena” |
-|---|---|
-| ![Inicio oscuro](docs/capturas/visual/01-inicio-oscuro.png) | ![Ahora suena](docs/capturas/visual/02-ahora-suena.png) |
+| Inicio (oscuro) | “Ahora suena” | “Ahora suena” con visualizador |
+|---|---|---|
+| ![Inicio oscuro](docs/capturas/visual/01-inicio-oscuro.png) | ![Ahora suena](docs/capturas/visual/02-ahora-suena.png) | ![Ahora suena con visualizador](docs/capturas/visual/09-ahora-suena-visualizador.png) |
 
 | Ajustes (oscuro) | Ajustes (claro) | Inicio (claro) |
 |---|---|---|
 | ![Ajustes oscuro](docs/capturas/visual/03-ajustes.png) | ![Ajustes claro](docs/capturas/visual/04-ajustes-claro.png) | ![Inicio claro](docs/capturas/visual/05-inicio-claro.png) |
 
-**Ajustes incluidos:** apariencia Sistema / Claro / Oscuro, color de acento (Aurora, Océano, Bosque, Atardecer), portadas generativas con estilo Aurora / Vinilo / Monograma, visualizador opcional y descarga de carátulas con Deezer. En iOS se conserva el camino visual *glass* (no hay captura de iOS en este repositorio porque no se dispone de macOS/Xcode).
+| Portadas Vinilo | Portadas Monograma | Visualizador activo en el panel |
+|---|---|---|
+| ![Portadas Vinilo](docs/capturas/visual/11-portadas-vinilo.png) | ![Portadas Monograma](docs/capturas/visual/12-portadas-monograma.png) | ![Visualizador activo](docs/capturas/visual/08-visualizador-activo.png) |
+
+| Consentimiento del visualizador | Permiso de micrófono (Android) | Consentimiento para descargar carátulas |
+|---|---|---|
+| ![Consentimiento visualizador](docs/capturas/visual/06-visualizador-consentimiento.png) | ![Permiso de micrófono](docs/capturas/visual/07-permiso-microfono.png) | ![Consentimiento carátulas](docs/capturas/visual/10-caratulas-consentimiento.png) |
+
+#### Qué hace cada ajuste
+
+* **Apariencia (Sistema / Claro / Oscuro):** elige el modo del tema; `Sistema` sigue al dispositivo. Se guarda en `tema_modo` y se aplica de inmediato en toda la app.
+* **Color de acento:** `Aurora` (violeta por defecto), `Océano`, `Bosque` y `Atardecer`. Cambia `ColorScheme.fromSeed`; `Aurora` conserva los secundarios/terciarios curados de `Paleta`. Se guarda en `tema_acento`.
+* **Portadas generativas:** cuando una pista no tiene carátula, la app dibuja una portada determinista a partir de artista/álbum/título. Hay tres estilos: `Aurora` (degradados y ondas), `Vinilo` (disco con surcos) y `Monograma` (inicial de la pista). Se puede apagar (`portadas_generativas`); si se apaga, se usa `assets/cover_default.png`. El estilo se guarda en `portadas_estilo`. Las capturas muestran la misma cola con los tres estilos.
+* **Visualizador:** barras reactivas al audio, **apagado por defecto** (`visualizador_activo`). Al activarlo en Android la app pide primero confirmación y luego el permiso de micrófono de Android: Android lo exige para leer el espectro del audio que suena, pero Play.py **no graba ni guarda sonido**; solo dibuja mientras la app está abierta. Se dibuja en el panel y a altura grande en “Ahora suena”. Si el dispositivo falla, se desactiva con aviso. En iOS no hay equivalente nativo: se usa una animación sintética sin permisos. Consume batería.
+* **Descargar carátulas:** búsqueda opcional en la API pública de Deezer usando solo artista y álbum de tus pistas; **tus archivos de audio no se suben**. Está apagado por defecto (`descargar_caratulas`), pide consentimiento al activarlo y consulta `api.deezer.com` y su CDN por HTTPS con allowlist, timeouts, límites de tamaño y validación de tipo/dimensiones antes de guardar la carátula deduplicada en `portadas/` y actualizar `metadatos_cache_v1.json`. Si no hay coincidencia o hay error, se conserva la portada generativa. La notificación puede tardar en reflejar la carátula nueva hasta recargar la cola.
+* **iOS:** conserva el camino visual *glass* (`GlassBox`, iconos Cupertino y scroll con rebote); no hay capturas de iOS en este repositorio porque no se dispone de macOS/Xcode.
 
 ### Descargas directas por URL
 * Pantalla **Descargas** propia (desde `Agregar canciones` o el estado vacío).
