@@ -6,11 +6,20 @@
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <!-- Descargas directas activas mientras la app está en segundo plano. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- El visualizador opcional usa android.media.audiofx.Visualizer sobre el
+         audio de la propia app; Android exige RECORD_AUDIO para leer el espectro. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- Descarga opcional de carátulas (apagada por defecto; solo HTTPS a iTunes/mzstatic). -->
+    <uses-permission android:name="android.permission.INTERNET"/>
 
     <application
-        android:label="musica_app"
+        android:label="Play.py"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:usesCleartextTraffic="false">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -34,19 +43,36 @@
             </intent-filter>
         </activity>
 
+        <!-- Servicio de audio solo para clientes internos: sin Android Auto ni
+             asistentes, se restringe el acceso de otras apps (Lab 1b). -->
         <service
             android:name="com.ryanheise.audioservice.AudioService"
             android:foregroundServiceType="mediaPlayback"
-            android:exported="true"
+            android:exported="false"
             tools:ignore="Instantiatable">
             <intent-filter>
                 <action android:name="android.media.browse.MediaBrowserService"/>
             </intent-filter>
         </service>
 
+        <!-- Solo mantiene vivo el proceso mientras hay descargas activas y
+             muestra su progreso. La descarga corre en Dart; este servicio no
+             recibe URLs ni datos de archivos. -->
+        <service
+            android:name=".ServicioDescargas"
+            android:foregroundServiceType="dataSync"
+            android:exported="false"
+            android:stopWithTask="false"
+            tools:ignore="Instantiatable"/>
+
+        <!-- MediaButtonReceiver no exportado (Lab 1c): el sistema sigue pudiendo
+             entregar botones multimedia vía MediaSession y el PendingIntent de la
+             notificación se entrega con identidad de la app; otras apps ya no
+             pueden enviarle broadcasts explícitos. Revalidar en dispositivo
+             físico con audífonos/Bluetooth al replicar el Lab 1c. -->
         <receiver
             android:name="com.ryanheise.audioservice.MediaButtonReceiver"
-            android:exported="true"
+            android:exported="false"
             tools:ignore="Instantiatable">
             <intent-filter>
                 <action android:name="android.intent.action.MEDIA_BUTTON"/>
