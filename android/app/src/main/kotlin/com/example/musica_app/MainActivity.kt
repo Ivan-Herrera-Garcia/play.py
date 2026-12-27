@@ -1,22 +1,34 @@
 package com.example.musica_app
 
+import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.audiofx.Visualizer
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 class MainActivity : AudioServiceActivity() {
     private val dirChannel = "musica_app/dir"
+    private val visualizadorChannel = "musica_app/visualizador"
+    private val visualizadorDatosChannel = "musica_app/visualizador_datos"
     private val requestCodeDir = 7421
     private var pendingDirResult: MethodChannel.Result? = null
+    private var visualizador: Visualizer? = null
+    private var visualizadorSesion = 0
+    private var visualizadorSink: EventChannel.EventSink? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -41,6 +53,162 @@ class MainActivity : AudioServiceActivity() {
                     result.notImplemented()
                 }
             }
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, visualizadorDatosChannel)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    visualizadorSink = events
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    visualizadorSink = null
+                }
+            })
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, visualizadorChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "iniciar" -> {
+                        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+                            PackageManager.PERMISSION_GRANTED
+                        ) {
+                            result.error("permiso", "Se requiere permiso de micrófono.", null)
+                            return@setMethodCallHandler
+                        }
+                        val sesion = call.argument<Int>("sesion")
+                        if (sesion == null || sesion <= 0) {
+                            result.error("sin_sesion", "Sesión de audio no disponible.", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            iniciarVisualizador(sesion)
+                            result.success(null)
+                        } catch (e: UnsupportedOperationException) {
+                            result.error("no_soportado", "El dispositivo no soporta Visualizer.", null)
+                        } catch (e: SecurityException) {
+                            result.error("permiso", e.localizedMessage, null)
+                        } catch (e: Exception) {
+                            result.error("error_interno", e.localizedMessage, null)
+                        }
+                    }
+                    "detener" -> {
+                        detenerVisualizador()
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun iniciarVisualizador(sesion: Int) {
+        if (visualizador != null && visualizadorSesion == sesion) return
+        detenerVisualizador()
+        var nuevo: Visualizer? = null
+        try {
+            val visualizer = Visualizer(sesion)
+            nuevo = visualizer
+            val rango = Visualizer.getCaptureSizeRange()
+            visualizer.captureSize = 512.coerceIn(rango[0], rango[1])
+            visualizer.scalingMode = Visualizer.SCALING_MODE_NORMALIZED
+            val tasa = (Visualizer.getMaxCaptureRate() / 2).coerceIn(1000, 10000)
+            visualizer.setDataCaptureListener(
+                object : Visualizer.OnDataCaptureListener {
+                    override fun onWaveFormDataCapture(
+                        visualizer: Visualizer?,
+                        waveform: ByteArray?,
+                        samplingRate: Int
+                    ) {
+                        // Solo se dibuja el espectro; no se necesita forma de onda.
+                    }
+
+                    override fun onFftDataCapture(
+                        visualizer: Visualizer?,
+                        fft: ByteArray?,
+                        samplingRate: Int
+                    ) {
+                        if (fft == null || fft.isEmpty()) return
+                        val bandas = calcularBandas(fft, 24)
+                        mainHandler.post {
+                            if (visualizador === visualizer) {
+                                visualizadorSink?.success(bandas)
+                            }
+                        }
+                    }
+                },
+                tasa,
+                false,
+                true
+            )
+            visualizer.enabled = true
+            visualizador = visualizer
+            visualizadorSesion = sesion
+        } catch (e: Exception) {
+            try {
+                nuevo?.release()
+            } catch (_: Exception) {
+            }
+            throw e
+        }
+    }
+
+    private fun detenerVisualizador() {
+        val actual = visualizador
+        visualizador = null
+        visualizadorSesion = 0
+        if (actual != null) {
+            try {
+                actual.setDataCaptureListener(null, 0, false, false)
+                actual.enabled = false
+                actual.release()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun calcularBandas(fft: ByteArray, nBandas: Int): List<Double> {
+        val total = fft.size
+        val bandas = ArrayList<Double>(nBandas)
+        for (b in 0 until nBandas) {
+            val inicio = ((Math.pow(b.toDouble() / nBandas, 1.6) * total) + 1.0)
+                .toInt()
+                .coerceIn(0, total - 1)
+            val fin = (Math.pow((b + 1).toDouble() / nBandas, 1.6) * total)
+                .toInt()
+                .coerceIn(inicio + 1, total)
+            var suma = 0.0
+            var maximo = 0
+            for (i in inicio until fin) {
+                val v = fft[i].toInt() and 0xFF
+                suma += v
+                if (v > maximo) maximo = v
+            }
+            val promedio = if (fin > inicio) suma / (fin - inicio) else 0.0
+            val valor = ((promedio * 0.65 + maximo * 0.35) / 127.0).coerceIn(0.0, 1.0)
+            bandas.add(valor)
+        }
+        return bandas
+    }
+
+    override fun onPause() {
+        detenerVisualizador()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        detenerVisualizador()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        detenerVisualizador()
+        visualizadorSink = null
+        super.onDestroy()
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        detenerVisualizador()
+        visualizadorSink = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {

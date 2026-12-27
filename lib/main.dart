@@ -10,7 +10,7 @@ import 'package:audio_metadata_reader/audio_metadata_reader.dart'
 import 'package:audio_session/audio_session.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
-import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/foundation.dart' show compute, listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
@@ -416,11 +416,13 @@ class ControladorAjustes extends ChangeNotifier {
   AcentoTema _acento = AcentoTema.aurora;
   bool _portadasGenerativas = true;
   EstiloPortada _estiloPortada = EstiloPortada.aurora;
+  bool _visualizadorActivo = false;
 
   ThemeMode get modo => _modo;
   AcentoTema get acento => _acento;
   bool get portadasGenerativas => _portadasGenerativas;
   EstiloPortada get estiloPortada => _estiloPortada;
+  bool get visualizadorActivo => _visualizadorActivo;
 
   Future<void> cargar() async {
     try {
@@ -429,6 +431,7 @@ class ControladorAjustes extends ChangeNotifier {
       final acentoGuardado = prefs.getString(_kTemaAcentoKey);
       final portadasGuardadas = prefs.getBool(_kPortadasGenerativasKey);
       final estiloGuardado = prefs.getString(_kPortadasEstiloKey);
+      final visualizadorGuardado = prefs.getBool(_kVisualizadorKey);
       for (final m in ThemeMode.values) {
         if (m.name == modoGuardado) {
           _modo = m;
@@ -449,6 +452,9 @@ class ControladorAjustes extends ChangeNotifier {
       }
       if (portadasGuardadas != null) {
         _portadasGenerativas = portadasGuardadas;
+      }
+      if (visualizadorGuardado != null) {
+        _visualizadorActivo = visualizadorGuardado;
       }
       notifyListeners();
     } catch (e) {
@@ -501,6 +507,18 @@ class ControladorAjustes extends ChangeNotifier {
       await prefs.setString(_kPortadasEstiloKey, estilo.name);
     } catch (e) {
       debugPrint('No se pudo guardar el estilo de portada: $e');
+    }
+  }
+
+  Future<void> establecerVisualizador(bool activo) async {
+    if (_visualizadorActivo == activo) return;
+    _visualizadorActivo = activo;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_kVisualizadorKey, activo);
+    } catch (e) {
+      debugPrint('No se pudo guardar el ajuste del visualizador: $e');
     }
   }
 }
@@ -1344,6 +1362,269 @@ class _PintorMonograma extends CustomPainter {
       oldDelegate.colores[2] != colores[2];
 }
 
+// ======================= Visualizador de audio =======================
+
+/// Barras que reaccionan al espectro real en Android (previa autorización) o
+/// a una animación suave cuando no hay captura disponible (iOS / sin permiso).
+class _VisualizadorAudio extends StatefulWidget {
+  const _VisualizadorAudio({
+    required this.player,
+    required this.ios,
+    required this.onFallo,
+  });
+
+  final AudioPlayer player;
+  final bool ios;
+  final ValueChanged<String> onFallo;
+
+  @override
+  State<_VisualizadorAudio> createState() => _VisualizadorAudioState();
+}
+
+class _VisualizadorAudioState extends State<_VisualizadorAudio>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  static const _canal = MethodChannel('musica_app/visualizador');
+  static const _eventos = EventChannel('musica_app/visualizador_datos');
+  static const _nBandas = 24;
+
+  late final AnimationController _control;
+  StreamSubscription<dynamic>? _subDatos;
+  StreamSubscription<PlayerState>? _subEstado;
+  StreamSubscription<int?>? _subSesion;
+
+  final List<double> _objetivo = List<double>.filled(_nBandas, 0.08);
+  final List<double> _actual = List<double>.filled(_nBandas, 0.08);
+
+  bool _reproduciendo = false;
+  bool _appActiva = true;
+  bool _nativoActivo = false;
+  bool _falloNotificado = false;
+  int? _sesion;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _control = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    )..addListener(_avanzar);
+
+    final estadoInicial = widget.player.playerState;
+    _reproduciendo =
+        estadoInicial.playing &&
+        estadoInicial.processingState != ProcessingState.idle &&
+        estadoInicial.processingState != ProcessingState.completed;
+    if (_reproduciendo) _control.repeat();
+
+    _subEstado = widget.player.playerStateStream.listen((estado) {
+      if (!mounted) return;
+      final reproduc =
+          estado.playing &&
+          estado.processingState != ProcessingState.idle &&
+          estado.processingState != ProcessingState.completed;
+      if (reproduc == _reproduciendo) return;
+      _reproduciendo = reproduc;
+      if (_reproduciendo) {
+        if (_appActiva) _control.repeat();
+      } else {
+        _control.stop();
+        _bajarBandas();
+      }
+      _sincronizarNativo();
+    });
+
+    if (!widget.ios) {
+      final sesionInicial = widget.player.androidAudioSessionId;
+      _sesion = (sesionInicial != null && sesionInicial > 0)
+          ? sesionInicial
+          : null;
+      _subSesion = widget.player.androidAudioSessionIdStream.listen((sesion) {
+        if (!mounted) return;
+        final valida = (sesion != null && sesion > 0) ? sesion : null;
+        if (valida == _sesion) return;
+        _sesion = valida;
+        _sincronizarNativo(reiniciar: true);
+      });
+      _subDatos = _eventos.receiveBroadcastStream().listen(
+        _recibirBandas,
+        onError: (_) {
+          _nativoActivo = false;
+          _notificarFallo('datos');
+        },
+      );
+      _sincronizarNativo();
+    }
+  }
+
+  void _notificarFallo(String codigo) {
+    if (_falloNotificado || !mounted) return;
+    _falloNotificado = true;
+    widget.onFallo(codigo);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final activa = state == AppLifecycleState.resumed;
+    if (activa == _appActiva) return;
+    _appActiva = activa;
+    if (!activa) _control.stop();
+    if (activa && _reproduciendo) _control.repeat();
+    _sincronizarNativo();
+  }
+
+  void _bajarBandas() {
+    for (var i = 0; i < _nBandas; i++) {
+      _objetivo[i] = 0.08;
+      _actual[i] = 0.08;
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _sincronizarNativo({bool reiniciar = false}) async {
+    if (widget.ios) return;
+    final sesion = _sesion;
+    final debe =
+        _appActiva && _reproduciendo && sesion != null && sesion > 0;
+    if (!debe) {
+      await _detenerNativo();
+      return;
+    }
+    if (_nativoActivo && !reiniciar) return;
+    if (_nativoActivo) await _detenerNativo();
+    try {
+      await _canal.invokeMethod<void>('iniciar', {'sesion': sesion});
+      if (!mounted) {
+        await _canal.invokeMethod<void>('detener');
+        return;
+      }
+      _nativoActivo = true;
+    } on PlatformException catch (e) {
+      _nativoActivo = false;
+      debugPrint('Visualizador nativo: ${e.code} ${e.message}');
+      _notificarFallo(e.code);
+    } on MissingPluginException {
+      _nativoActivo = false;
+      _notificarFallo('no_soportado');
+    }
+  }
+
+  Future<void> _detenerNativo() async {
+    if (!_nativoActivo) return;
+    _nativoActivo = false;
+    for (var i = 0; i < _nBandas; i++) {
+      _objetivo[i] = 0.08;
+    }
+    try {
+      await _canal.invokeMethod<void>('detener');
+    } catch (_) {}
+  }
+
+  void _recibirBandas(dynamic evento) {
+    if (!mounted || evento is! List || evento.isEmpty) return;
+    final valores = <double>[];
+    for (final v in evento) {
+      if (v is num) {
+        valores.add(v.toDouble().clamp(0.0, 1.0));
+      }
+    }
+    if (valores.isEmpty) return;
+    for (var i = 0; i < _nBandas; i++) {
+      _objetivo[i] = i < valores.length ? valores[i] : 0.08;
+    }
+  }
+
+  void _avanzar() {
+    if (!mounted || !_reproduciendo) return;
+    final fase = _control.value * 2 * pi;
+    final nativo = _nativoActivo;
+    for (var i = 0; i < _nBandas; i++) {
+      final objetivo = nativo
+          ? _objetivo[i]
+          : (0.16 +
+                0.62 *
+                    ((sin(fase * 2 - i * 0.55) + 1) / 2) *
+                    (1 - (i / _nBandas) * 0.45));
+      _actual[i] += (objetivo - _actual[i]) * 0.30;
+    }
+    setState(() {});
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _subDatos?.cancel();
+    _subEstado?.cancel();
+    _subSesion?.cancel();
+    _control.dispose();
+    unawaited(_detenerNativo());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return ExcludeSemantics(
+      child: RepaintBoundary(
+        child: SizedBox(
+          height: 34,
+          width: double.infinity,
+          child: CustomPaint(
+            painter: _PintorVisualizador(
+              bandas: List<double>.of(_actual),
+              colorA: scheme.primary,
+              colorB: scheme.tertiary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PintorVisualizador extends CustomPainter {
+  const _PintorVisualizador({
+    required this.bandas,
+    required this.colorA,
+    required this.colorB,
+  });
+
+  final List<double> bandas;
+  final Color colorA;
+  final Color colorB;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final n = bandas.length;
+    if (n == 0) return;
+    final separacion = size.width * 0.012;
+    final ancho = (size.width - separacion * (n - 1)) / n;
+    final pintura = Paint()..style = PaintingStyle.fill;
+    for (var i = 0; i < n; i++) {
+      final valor = bandas[i].clamp(0.0, 1.0);
+      final alto = 3 + valor * (size.height - 3);
+      final t = n == 1 ? 0.0 : i / (n - 1);
+      pintura.color = Color.lerp(colorA, colorB, t)!;
+      final rect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(
+          i * (ancho + separacion),
+          size.height - alto,
+          ancho,
+          alto,
+        ),
+        Radius.circular(ancho * 0.6),
+      );
+      canvas.drawRRect(rect, pintura);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _PintorVisualizador oldDelegate) =>
+      !listEquals(oldDelegate.bandas, bandas) ||
+      oldDelegate.colorA != colorA ||
+      oldDelegate.colorB != colorB;
+}
+
 // ======================= Modelo de pista y metadatos =======================
 
 /// Pista con sus etiquetas (ID3 / MP4 / Vorbis) ya leídas.
@@ -1517,6 +1798,7 @@ const _kTemaModoKey = 'tema_modo';
 const _kTemaAcentoKey = 'tema_acento';
 const _kPortadasGenerativasKey = 'portadas_generativas';
 const _kPortadasEstiloKey = 'portadas_estilo';
+const _kVisualizadorKey = 'visualizador_activo';
 const _kCacheMetaArchivo = 'metadatos_cache_v1.json';
 
 const _kPortadaAsset = 'assets/cover_default.png';
@@ -1530,6 +1812,9 @@ const _kPortadaAudioPx = 512;
 
 // Espacio que ocupa el panel flotante al final de la lista.
 const _kAlturaPanel = 280.0;
+
+// Altura extra que ocupa el visualizador dentro del panel cuando está activo.
+const _kAlturaVisualizador = 42.0;
 
 enum _ModoAgregar { reemplazar, alFinal, siguiente }
 
@@ -2370,6 +2655,84 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   // ---------- Hoja de tema y apariencia ----------
+  void _alFallarVisualizador(String codigo) {
+    if (!mounted) return;
+    unawaited(widget.ajustes.establecerVisualizador(false));
+    if (codigo == 'permiso') {
+      _aviso(
+        'Se requiere permiso de micrófono para el visualizador; quedó desactivado.',
+        abrirAjustes: true,
+      );
+    } else {
+      _aviso(
+        'Este dispositivo no pudo iniciar el visualizador de audio; quedó desactivado.',
+      );
+    }
+  }
+
+  Future<void> _cambiarVisualizador(bool activo) async {
+    if (!activo) {
+      await widget.ajustes.establecerVisualizador(false);
+      return;
+    }
+    if (Theme.of(context).platform != TargetPlatform.android) {
+      await widget.ajustes.establecerVisualizador(true);
+      return;
+    }
+
+    var estado = await Permission.microphone.status;
+    if (estado.isPermanentlyDenied) {
+      if (!mounted) return;
+      _aviso(
+        'Permiso de micrófono bloqueado. Actívalo en Ajustes para usar el visualizador.',
+        abrirAjustes: true,
+      );
+      return;
+    }
+    if (!estado.isGranted) {
+      if (!mounted) return;
+      final acepta = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(Radios.xl),
+          ),
+          title: const Text('Visualizador de audio'),
+          content: const Text(
+            'Android pide permiso de micrófono para leer el espectro del audio que está sonando. Play.py no graba ni guarda sonido: solo dibuja las barras mientras la app está abierta. Puedes apagarlo cuando quieras o revocar el permiso en Ajustes de Android.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Continuar'),
+            ),
+          ],
+        ),
+      );
+      if (acepta != true) return;
+      estado = await Permission.microphone.request();
+      if (!estado.isGranted) {
+        if (!mounted) return;
+        if (estado.isPermanentlyDenied) {
+          _aviso(
+            'Permiso de micrófono bloqueado. Actívalo en Ajustes para usar el visualizador.',
+            abrirAjustes: true,
+          );
+        } else {
+          _aviso(
+            'Sin permiso de micrófono no se puede activar el visualizador.',
+          );
+        }
+        return;
+      }
+    }
+    await widget.ajustes.establecerVisualizador(true);
+  }
+
   Future<void> _abrirAjustes() {
     final scheme = Theme.of(context).colorScheme;
     final oscuro = Theme.of(context).brightness == Brightness.dark;
@@ -2755,6 +3118,42 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                               ],
                             ),
                           ),
+                        ),
+                      ),
+                      const SizedBox(height: Espacios.lg),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: Espacios.lg,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Visualizador',
+                                    style: texto.labelMedium?.copyWith(
+                                      color: scheme.onSurfaceVariant,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Barras reactivas al audio. En Android usa el espectro real y pide permiso de micrófono solo al activarlo; en iOS es una animación. Consume batería.',
+                                    style: texto.bodySmall?.copyWith(
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: Espacios.sm),
+                            Switch.adaptive(
+                              value: widget.ajustes.visualizadorActivo,
+                              onChanged: _cambiarVisualizador,
+                            ),
+                          ],
                         ),
                       ),
                       Padding(
@@ -3265,7 +3664,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               ),
             ),
           SliverToBoxAdapter(
-            child: SizedBox(height: _kAlturaPanel + bottomSafe),
+            child: SizedBox(
+              height:
+                  _kAlturaPanel +
+                  (widget.ajustes.visualizadorActivo
+                      ? _kAlturaVisualizador
+                      : 0) +
+                  bottomSafe,
+            ),
           ),
         ],
       ],
@@ -3868,6 +4274,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           ],
         ),
         const SizedBox(height: Espacios.xs),
+        if (widget.ajustes.visualizadorActivo) ...[
+          _VisualizadorAudio(
+            player: _player,
+            ios: ios,
+            onFallo: _alFallarVisualizador,
+          ),
+          const SizedBox(height: Espacios.xs),
+        ],
         _barraProgreso(),
         _botones(),
       ],
