@@ -6,7 +6,8 @@ plugins {
 
 android {
     namespace = "com.example.musica_app"
-    compileSdk = flutter.compileSdkVersion
+    // permission_handler_android 14.2.1 requires compileSdk 37; Flutter 3.50.4 defaults to 36.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
